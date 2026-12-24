@@ -1,84 +1,52 @@
-"use client";
+'use client';
 
-import { useEffect, useState } from "react";
-import { apiAssetUrl, apiFetch } from "@/lib/api";
-import Reveal from "./Reveal";
+import {useEffect,useState} from 'react';
+import Image from 'next/image';
+import {ArrowDownRight, HeartPulse, UsersRound, Stethoscope} from 'lucide-react';
+import {API_BASE,apiAssetUrl} from '@/lib/api';
+import {identity} from '@/lib/landing.mjs';
+import ProfessionalRail from './ProfessionalRail';
 
-export default function ProfesionalesGrid() {
-  const [profesionales, setProfesionales] = useState([]);
-  const [failedImages, setFailedImages] = useState(() => new Set());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+function Portrait({person,interactive}){
+  const {name,initials}=identity(person.nombreApellido);
+  const [failed,setFailed]=useState(Boolean(person.fotoNoDisponible));
+  return <article tabIndex={interactive?0:undefined}>
+    <div className="home-avatar" data-photo={failed?'error':person.fotoUrl?'available':'none'}>
+      {person.fotoUrl && !failed?<Image src={apiAssetUrl(person.fotoUrl)} unoptimized fill draggable={false} alt={'Retrato de '+name} onError={()=>setFailed(true)}/>:
+        <><span aria-hidden="true" className="team-initials">{initials}</span><span className="sr-only">{failed?'Foto no disponible':'Perfil sin fotografía'}</span></>}
+    </div>
+    <div className="team-caption"><h3>{name}</h3>{person.profesion && <p>{person.profesion}</p>}</div>
+  </article>;
+}
 
-  useEffect(() => {
-    const controller = new AbortController();
-    apiFetch("/api/profesionales/publicos", { signal: controller.signal })
-      .then((data) => setProfesionales(Array.isArray(data) ? data : []))
-      .catch((requestError) => {
-        if (requestError.name !== "AbortError") setError("No pudimos cargar la información del equipo.");
+export default function ProfesionalesGrid(){
+  const [attempt,retry]=useState(0);
+  const [people,setPeople]=useState(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    let mounted=true;
+    const timer=setTimeout(()=>controller.abort(),10000);
+    fetch(API_BASE+'/api/profesionales/publicos',{credentials:'omit',signal:controller.signal})
+      .then(r=>{if(!r.ok) throw Error();return r.json();})
+      .then(items=>{
+        if(!Array.isArray(items)) throw Error();
+        if(mounted) setPeople(items.filter(p=>p?.nombreApellido?.trim()));
       })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, []);
-
-  return (
-    <section
-      id="profesionales"
-      className="scroll-mt-24 bg-[#F4F7F5] py-16 text-[#1D4A74] sm:py-20"
-    >
-      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-        <Reveal className="max-w-2xl">
-          <p className="text-sm font-semibold uppercase tracking-[0.14em] text-emerald-700">Nuestro equipo</p>
-          <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Profesionales que acompañan</h2>
-          <p className="mt-3 text-base leading-7 text-slate-600">Conocé a quienes forman parte del equipo de Cuidarte.</p>
-        </Reveal>
-
-        {loading && <p role="status" className="mt-8 text-slate-600">Cargando profesionales…</p>}
-        {error && <p role="alert" className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">{error}</p>}
-        {!loading && !error && profesionales.length === 0 && (
-          <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-slate-600">En este momento no hay profesionales publicados.</p>
-        )}
-
-        {!loading && !error && profesionales.length > 0 && (
-          <ul className="mt-8 grid gap-5 sm:gap-6 sm:grid-cols-2 xl:grid-cols-3">
-            {profesionales.map((profesional, index) => {
-              const imageFailed = failedImages.has(index);
-              return (
-                <Reveal
-                  as="li"
-                  key={`${profesional.nombreApellido}-${index}`}
-                  delay={Math.min(index * 0.06, 0.3)}
-                >
-                  <article className="group h-full overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-[transform,box-shadow,border-color] duration-300 ease-out motion-safe:hover:-translate-y-1 hover:border-[#04BF8A]/40 hover:shadow-lg">
-                    <div className="relative grid aspect-[5/4] place-items-center overflow-hidden bg-slate-50 p-3 sm:aspect-[4/3]">
-                      {profesional.fotoUrl && !imageFailed ? (
-                        <img
-                          src={apiAssetUrl(profesional.fotoUrl)}
-                          alt={`Fotografía de ${profesional.nombreApellido}`}
-                          loading="lazy"
-                          decoding="async"
-                          onError={() => setFailedImages((current) => new Set(current).add(index))}
-                          className="h-full w-full object-contain transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.02]"
-                        />
-                      ) : (
-                        <span aria-hidden="true" className="grid h-20 w-20 place-items-center rounded-full bg-[#1D4A74] text-2xl font-semibold text-white">
-                          {profesional.nombreApellido?.trim()?.[0]?.toLocaleUpperCase("es") || "C"}
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-5">
-                      <h3 className="text-lg font-semibold text-[#1D4A74]">{profesional.nombreApellido}</h3>
-                      {profesional.profesion && <p className="mt-1 text-sm font-medium text-emerald-700">{profesional.profesion}</p>}
-                    </div>
-                  </article>
-                </Reveal>
-              );
-            })}
-          </ul>
-        )}
+      .catch(()=>{if(mounted) setPeople(false);})
+      .finally(()=>clearTimeout(timer));
+    return ()=>{mounted=false;clearTimeout(timer);controller.abort();};
+  },[attempt]);
+  return <section id="profesionales" className="home-section home-team" aria-labelledby="team-title" aria-busy={people===null}>
+    {people?.length?<ProfessionalRail count={people.length}>
+      {people.map((person,i)=><Portrait person={person} key={i} interactive={people.length>1}/>)}
+    </ProfessionalRail>:<div className="home-wrap home-team-empty">
+      <div><p className="home-label">Nuestro equipo</p><h2 id="team-title">Nuestros profesionales</h2>
+        <p role="status">{people===null?'Cargando perfiles…':people===false?'No pudimos cargar los perfiles del equipo.':
+          'Cuidadores, terapeutas y profesionales de la salud trabajan a domicilio. Consultanos por la especialidad que necesitás.'}</p>
+        {people===false && <button onClick={()=>{setPeople(null);retry(n=>n+1);}}>Volver a intentar</button>}
+        <a href="#contacto" className="home-text">Consultar al equipo <ArrowDownRight size={18}/></a>
       </div>
-    </section>
-  );
+      <div aria-hidden="true">{[UsersRound,HeartPulse,Stethoscope].map((Icon,i)=><span key={i}><Icon size={42} strokeWidth={1.4}/></span>)}</div>
+    </div>}
+  </section>;
 }

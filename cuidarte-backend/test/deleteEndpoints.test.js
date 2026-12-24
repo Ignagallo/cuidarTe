@@ -7,6 +7,10 @@ const Profesional = require("../models/Profesional");
 const Servicio = require("../models/Servicio");
 const Cobertura = require("../models/Cobertura");
 const Asignacion = require("../models/Asignacion");
+const AccesoPaciente = require('../models/AccesoPaciente');
+const Informe = require('../models/Informe');
+const { ObligacionPago } = require('../models/Finanzas');
+const { stubTransaction, query } = require('../test-support/transaction');
 const usuariosRouter = require("../routes/usuarios");
 const profesionalesRouter = require("../routes/profesionales");
 const coberturasRouter = require("../routes/coberturas");
@@ -16,7 +20,14 @@ function getHandler(router, method, path) {
     layer.route?.path === path && layer.route.methods[method.toLowerCase()],
   );
   assert.ok(route, `${method} ${path} route should exist`);
-  return route.route.stack.at(-1).handle;
+  const guard = route.route.stack.find(({ handle }) => handle.allowedRoles).handle;
+  const handler = route.route.stack.at(-1).handle;
+  return (req, res) => {
+    req.user ||= { _id: new mongoose.Types.ObjectId(), rol: 'superadmin' };
+    let pending;
+    guard(req, res, () => { pending = handler(req, res); });
+    return pending;
+  };
 }
 
 function responseRecorder() {
@@ -35,13 +46,20 @@ function responseRecorder() {
 }
 
 async function withStubs(stubs, callback) {
-  const models = { Usuario, Cliente, Profesional, Servicio, Cobertura, Asignacion };
+  const models = { Usuario, Cliente, Profesional, Servicio, Cobertura, Asignacion, AccesoPaciente, Informe, ObligacionPago };
   const restorers = [];
+  stubTransaction(test.mock);
+  for (const [name, model] of Object.entries(models)) {
+    if (!stubs[name]?.countDocuments) {
+      const against = stubs[name]?.exists;
+      test.mock.method(model, 'countDocuments', (filter) => query(async () => against && await against(filter) ? 1 : 0));
+    }
+  }
   for (const [modelName, methods] of Object.entries(stubs)) {
     for (const [methodName, implementation] of Object.entries(methods)) {
       const model = models[modelName];
       const original = model[methodName];
-      model[methodName] = implementation;
+      model[methodName] = ['findById', 'countDocuments'].includes(methodName) ? (...args) => query(() => implementation(...args)) : implementation;
       restorers.push(() => { model[methodName] = original; });
     }
   }
@@ -49,6 +67,7 @@ async function withStubs(stubs, callback) {
     await callback();
   } finally {
     restorers.reverse().forEach((restore) => restore());
+    test.mock.restoreAll();
   }
 }
 
@@ -77,7 +96,7 @@ test("permanent user deletion succeeds only when no dependency exists", async ()
     const response = responseRecorder();
     await getHandler(usuariosRouter, "DELETE", "/:id/permanent")({
       params: { id: userId.toString() },
-      user: { _id: new mongoose.Types.ObjectId(), rol: "admin" },
+      user: { _id: new mongoose.Types.ObjectId(), rol: "superadmin" },
     }, response);
 
     assert.equal(response.statusCode, 200);
@@ -116,7 +135,7 @@ test("permanent user deletion is blocked by profile or payment-audit dependencie
     }, response);
 
     assert.equal(response.statusCode, 409);
-    assert.match(response.body.error, /perfiles o referencias de auditoría/);
+    assert.equal(response.body.dependencias[0].codigo, 'autoriaFinanciera');
   });
 
   assert.equal(deleted, false);
@@ -141,7 +160,7 @@ test("permanent user deletion protects the last active superadmin", async () => 
     }, response);
 
     assert.equal(response.statusCode, 409);
-    assert.match(response.body.error, /último superadmin activo/);
+    assert.equal(response.body.dependencias[0].codigo, 'ultimoSuperadmin');
   });
 
   assert.equal(deleted, false);
@@ -164,7 +183,7 @@ test("an admin cannot permanently delete another administrative account", async 
     }, response);
 
     assert.equal(response.statusCode, 403);
-    assert.match(response.body.error, /Solo un superadmin/);
+    assert.match(response.body.message, /No autorizado/);
   });
 
   assert.equal(deleted, false);
@@ -189,7 +208,7 @@ test("permanent professional deletion is blocked when services depend on it", as
     }, response);
 
     assert.equal(response.statusCode, 409);
-    assert.match(response.body.error, /servicios, asignaciones o una cuenta vinculada/);
+    assert.ok(response.body.dependencias.some((entry) => entry.codigo === 'serviciosOperativos' && !entry.resoluble));
   });
 
   assert.equal(deleted, false);
@@ -247,7 +266,7 @@ test("coverage deletion is blocked while an unpaid financial balance remains", a
     }, response);
 
     assert.equal(response.statusCode, 409);
-    assert.match(response.body.error, /conserva importes financieros/);
+    assert.equal(response.body.dependencias[0].codigo, 'historialFinanciero');
   });
 
   assert.equal(coverageDeleted, false);
@@ -275,7 +294,7 @@ test("coverage deletion preserves all payment history, including annulled paymen
     }, response);
 
     assert.equal(response.statusCode, 409);
-    assert.match(response.body.error, /conserva pagos y auditoría/);
+    assert.equal(response.body.dependencias[0].codigo, 'historialFinanciero');
   });
 
   assert.equal(coverageDeleted, false);

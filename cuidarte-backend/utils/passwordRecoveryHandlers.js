@@ -1,8 +1,10 @@
 const {
-  PASSWORD_RESET_TTL_MS,
+  PASSWORD_RESET_TTL_MS, newCode, codeHash,
   createPasswordResetToken,
   hashPasswordResetToken,
 } = require("./passwordRecovery");
+const { cookieName, cookieOptions } = require('./sessionCookie');
+const { cleanEmail } = require('./personas');
 const { hashPassword, validatePassword } = require("./password");
 
 const GENERIC_REQUEST_RESPONSE = {
@@ -12,23 +14,20 @@ const SERVICE_UNAVAILABLE_RESPONSE = {
   error: "La recuperación por correo no está configurada. Contactá al administrador del sistema.",
 };
 const INVALID_TOKEN_RESPONSE = {
-  error: "El enlace de recuperación no es válido o venció.",
+  error: "La autorización de recuperación no es válida o venció.",
 };
 
 function createPasswordRecoveryHandlers({
   users,
   emailConfigured,
   sendRecoveryEmail,
-  frontendBaseUrl,
+  key = process.env.JWT_SECRET,
   now = Date.now,
 }) {
   async function requestReset(req, res) {
-    const email = typeof req.body?.email === "string"
-      ? req.body.email.trim().toLowerCase()
-      : "";
-    if (!email) {
-      return res.status(400).json({ error: "Ingresá un email válido" });
-    }
+    let email;
+    try { email = cleanEmail(req.body?.email); }
+    catch { return res.status(400).json({ error: 'Ingresá un correo válido.' }); }
 
     // Check provider availability before looking up the account, so an
     // unconfigured installation responds identically for every address.
@@ -41,26 +40,32 @@ function createPasswordRecoveryHandlers({
       return res.status(202).json(GENERIC_REQUEST_RESPONSE);
     }
 
-    const token = createPasswordResetToken();
-    const tokenHash = hashPasswordResetToken(token);
+    const code = newCode();
+    const tokenHash = codeHash(email, code, key);
     const expiresAt = new Date(now() + PASSWORD_RESET_TTL_MS);
-    await users.storeResetToken(user, tokenHash, expiresAt);
-
+    if (await users.storeResetToken(user, tokenHash, expiresAt) === false) {
+      return res.status(202).json(GENERIC_REQUEST_RESPONSE);
+    }
     try {
-      const resetUrl = new URL("/restablecer-password", frontendBaseUrl);
-      resetUrl.searchParams.set("token", token);
-      await sendRecoveryEmail({
-        email: user.email,
-        name: user.nombre,
-        resetUrl: resetUrl.toString(),
-        expiresAt,
-      });
+      await sendRecoveryEmail({ email, code, expiresAt });
     } catch (_error) {
       await users.clearResetToken(user._id, tokenHash);
       // Keep status and body independent of account existence on delivery errors.
     }
 
     return res.status(202).json(GENERIC_REQUEST_RESPONSE);
+  }
+
+  async function verifyCode(req, res) {
+    const failed = () => res.status(400).json({ error: 'Código incorrecto o vencido. Solicitá otro si agotaste los intentos.' });
+    let email;
+    try { email = cleanEmail(req.body?.email); } catch { return failed(); }
+    const code = req.body?.code;
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) return failed();
+    const token = createPasswordResetToken();
+    if (!await users.verifyCode(email, codeHash(email, code, key), hashPasswordResetToken(token), new Date(now()))) return failed();
+    res.set('Cache-Control', 'no-store');
+    return res.json({ token });
   }
 
   async function resetPassword(req, res) {
@@ -82,15 +87,11 @@ function createPasswordRecoveryHandlers({
       return res.status(400).json(INVALID_TOKEN_RESPONSE);
     }
 
-    res.clearCookie("token", {
-      httpOnly: true,
-      secure: true,
-      sameSite: "none",
-    });
+    res.clearCookie(cookieName, cookieOptions);
     return res.json({ ok: true });
   }
 
-  return { requestReset, resetPassword };
+  return { requestReset, verifyCode, resetPassword };
 }
 
 module.exports = {

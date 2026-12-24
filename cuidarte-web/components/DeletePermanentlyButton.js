@@ -4,24 +4,60 @@ import { useContext, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import AdminAuthContext from "@/components/AdminAuthContext";
 import Modal from "@/components/Modal";
+import Button from './Button';
+import { Trash2 } from 'lucide-react';
 
 export default function DeletePermanentlyButton({ endpoint, label = "Eliminar definitivamente", recordLabel, onDeleted }) {
   const [deleting, setDeleting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [dependencies, setDependencies] = useState(null);
+  const [resolveDependencies, setResolveDependencies] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
   const deleteStarted = useRef(false);
-  const { canDeleteRecords, notify } = useContext(AdminAuthContext);
+  const previewRequest = useRef(0);
+  const { isSuperadmin, notify } = useContext(AdminAuthContext);
+
+  const ready = dependencies && !dependencies.some((entry) => !entry.resoluble) && (!dependencies.length || resolveDependencies);
+
+  const open = async () => {
+    const request = ++previewRequest.current;
+    setDependencies(null);
+    setResolveDependencies(false);
+    setErrorMessage("");
+    setConfirmOpen(true);
+    try {
+      const data = await apiFetch(endpoint);
+      if (request === previewRequest.current) {
+        setDependencies(data.dependencias);
+        setConfirmation(data.confirmacion);
+      }
+    } catch (error) {
+      if (request === previewRequest.current) setErrorMessage(error.message);
+    }
+  };
+
+  const close = () => {
+    if (deleteStarted.current) return;
+    ++previewRequest.current;
+    setConfirmOpen(false);
+  };
 
   const remove = async () => {
-    if (deleteStarted.current) return;
+    if (!ready || deleteStarted.current) return;
     deleteStarted.current = true;
     setDeleting(true);
     setErrorMessage("");
     try {
-      await apiFetch(endpoint, { method: "DELETE" });
+      await apiFetch(endpoint, { method: "DELETE", body: JSON.stringify({ resolverDependencias: resolveDependencies, confirmacion: confirmation }) });
     } catch (error) {
       const message = error.message || "No se pudo eliminar el registro.";
       setErrorMessage(message);
+      if (error.data?.dependencias) {
+        setDependencies(error.data.dependencias);
+        setConfirmation(error.data.confirmacion);
+        setResolveDependencies(false);
+      }
       notify(message, "error");
       setDeleting(false);
       deleteStarted.current = false;
@@ -40,27 +76,22 @@ export default function DeletePermanentlyButton({ endpoint, label = "Eliminar de
     }
   };
 
-  if (!canDeleteRecords) return null;
+  if (!isSuperadmin) return null;
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          setErrorMessage("");
-          setConfirmOpen(true);
-        }}
-        disabled={deleting}
-        aria-busy={deleting}
+      <Button
+        variant="danger" appearance="soft" size="sm" icon={Trash2}
+        onClick={open}
+        busy={deleting}
         aria-label={deleting ? `Eliminando ${recordLabel || "registro"}` : label}
-        className="min-h-11 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800 transition-colors hover:bg-red-100 disabled:cursor-wait disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
       >
-        {deleting ? "Eliminando…" : label}
-      </button>
+        {label}
+      </Button>
       {confirmOpen && (
         <Modal
           title="Confirmar eliminación permanente"
-          onClose={() => !deleting && setConfirmOpen(false)}
+          onClose={close}
           closeOnEscape={!deleting}
           showCloseButton={!deleting}
           size="max-w-md"
@@ -70,12 +101,24 @@ export default function DeletePermanentlyButton({ endpoint, label = "Eliminar de
               {recordLabel ? <>Vas a eliminar <strong>{recordLabel}</strong>.</> : "Vas a eliminar este registro."}
               {" "}La operación es permanente y no se puede deshacer.
             </p>
+            {!dependencies && !errorMessage && <p role="status" className="text-sm text-slate-600">Revisando dependencias…</p>}
+            {dependencies?.length > 0 && (
+              <div className="space-y-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+                <ul className="list-disc space-y-1 pl-4">
+                  {dependencies.map(({ codigo, cantidad, mensaje }) => <li key={codigo}>{mensaje} ({cantidad})</li>)}
+                </ul>
+                {dependencies.every((entry) => entry.resoluble) && (
+                  <label className="flex items-start gap-2">
+                    <input type="checkbox" checked={resolveDependencies} onChange={(e) => setResolveDependencies(e.target.checked)} />
+                    Aplicar estos cambios junto con la eliminación.
+                  </label>
+                )}
+              </div>
+            )}
             {errorMessage && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errorMessage}</p>}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" disabled={deleting} onClick={() => setConfirmOpen(false)} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Cancelar</button>
-              <button type="button" disabled={deleting} onClick={remove} className="min-h-11 rounded-xl bg-red-700 px-4 py-2 font-semibold text-white hover:bg-red-800 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2">
-                {deleting ? "Eliminando…" : "Eliminar definitivamente"}
-              </button>
+              <Button disabled={deleting} onClick={close}>Cancelar</Button>
+              <Button variant="danger" icon={Trash2} busy={deleting} disabled={!ready} onClick={remove}>Eliminar definitivamente</Button>
             </div>
           </div>
         </Modal>

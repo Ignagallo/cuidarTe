@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 
+const { schedule } = require('../services/cicloServicios');
+const { occurrences, parseRange, serviceType } = require('../utils/agenda');
 const Servicio = require("../models/Servicio");
 const Cliente = require("../models/Cliente");
 const Profesional = require("../models/Profesional");
@@ -8,104 +10,110 @@ const Cobertura = require("../models/Cobertura");
 const mongoose = require("mongoose");
 const auth = require("../middleware/auth");
 const requireRole = require("../middleware/requireRole");
+const { registerPermanent, administrativeKey } = require('../utils/eliminacionAdministrativa');
+const { OperationError, transact, recordAudit, operationFailure } = require('../utils/operaciones');
+const { amounts, requireEditable } = require('../utils/saldo');
+const { resolveBalance } = require('../services/anulaciones');
+const { centavos, financeKey } = require('../utils/finanzas');
+const TipoServicio = require('../models/TipoServicio');
+const Paciente = require('../models/Paciente');
+const AccesoPaciente = require('../models/AccesoPaciente');
 const recalcularCobertura = require("../utils/recalcularCobertura");
-const deleteServiceAndCoverage = require("../utils/deleteServiceAndCoverage");
 
 /* ======================================================
    HELPERS
 ====================================================== */
 
-function addDays(d, n) {
-  const x = new Date(d);
-  x.setDate(x.getDate() + n);
-  return x;
-}
-
-function formatDateTime(d, timeHHmm) {
-  const [hh, mm] = timeHHmm.split(":");
-  const dt = new Date(d);
-  dt.setHours(parseInt(hh, 10), parseInt(mm, 10), 0, 0);
-  return dt.toISOString();
+function formatDateTime(d,time) {
+  return d.toISOString().slice(0,10) + 'T' + time + ':00';
 }
 
 /* ======================================================
    LISTAR SERVICIOS (ADMIN)
 ====================================================== */
-router.get("/", auth, requireRole("admin"), async (_req, res) => {
-  const items = await Servicio.find()
+router.get("/", auth, requireRole("admin"), async (req, res) => {
+  const {cliente}=req.query;
+  if(cliente!==undefined && !mongoose.isObjectIdOrHexString(cliente)) return res.status(400).json({error:'Cliente inválido.'});
+  const items = await Servicio.find(cliente?{cliente}:{})
     .populate("cliente", "nombreApellido")
     .populate("profesional", "nombreApellido profesion")
     .populate("tipoServicio", "nombre")
+    .populate("paciente", "nombreApellido")
     .sort({ createdAt: -1 });
 
-  res.json(items);
+  const coverage = await Cobertura.find({ servicio:{ $in:items.map(s=>s._id) } }).select('servicio estado totalServicio totalPagado vencimiento anulacion.centavos').lean();
+  const byService = new Map(coverage.map(c=>[String(c.servicio),{...c,...amounts(c)}]));
+  res.json(items.map(s=>({ ...s.toObject(), cobertura:byService.get(String(s._id)) })));
 });
 
 /* ======================================================
    CREAR SERVICIO (ADMIN)
 ====================================================== */
-router.post("/", auth, requireRole("admin"), async (req, res) => {
-  try {
-    const { cliente, profesional } = req.body;
+const serviceFields = ['cliente', 'profesional', 'tipoServicio', 'paciente', 'estado', 'fechaInicio', 'fechaFin', 'horaInicio', 'horaFin', 'diasSemana', 'indicaciones', 'observacionesInternas', 'importe'];
 
-    if (!(await Cliente.findById(cliente))) {
-      return res.status(400).json({ error: "Cliente inválido" });
+function serviceData(input = {}) {
+  const data = Object.fromEntries(serviceFields.filter((field) => Object.hasOwn(input, field)).map((field) => [field, input[field]]));
+  if (Object.hasOwn(data, 'importe')) data.importe = centavos(data.importe, { zero: true }) / 100;
+  if (data.paciente === '') data.paciente = null;
+  return data;
+}
+
+async function checkReferences(data, existing, session) {
+  for (const [field, Model] of [['cliente', Cliente], ['profesional', Profesional], ['tipoServicio', TipoServicio]]) {
+    if (data[field] === undefined || (String(data[field]) === String(existing?.[field]) && !(data.estado === 'activo' && existing?.estado !== 'activo'))) continue;
+    if (!mongoose.isObjectIdOrHexString(data[field]) || !await Model.exists({ _id: data[field], activo: true }).session(session)) {
+      throw new OperationError(400, 'Seleccioná un ' + field + ' activo.');
     }
-
-    if (!(await Profesional.findById(profesional))) {
-      return res.status(400).json({ error: "Profesional inválido" });
-    }
-
-    const nuevo = await Servicio.create({
-      ...req.body,
-      importe: Number(req.body.importe) || 0,
-      creadoPor: req.user._id,
-    });
-
-    // luego de crear el servicio
-    await Cobertura.create({
-      servicio: nuevo._id,
-      totalServicio: nuevo.importe,
-    });
-
-    res.status(201).json(nuevo);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
   }
+  if (existing?.paciente && data.paciente !== undefined && String(data.paciente) !== String(existing.paciente)) {
+    throw new OperationError(409, 'El servicio ya tiene una persona atendida. Conservá su vínculo histórico.');
+  }
+  const patient = data.paciente === undefined ? existing?.paciente : data.paciente;
+  if (!patient || (String(patient) === String(existing?.paciente) && (data.cliente === undefined || String(data.cliente) === String(existing.cliente)))) return;
+  const client = data.cliente || existing?.cliente;
+  if (!mongoose.isObjectIdOrHexString(patient) || !await Paciente.exists({ _id: patient, activo: true }).session(session) ||
+      !await AccesoPaciente.exists({ paciente: patient, perfil: client, tipo: 'Cliente', activo: true }).session(session)) {
+    throw new OperationError(400, 'Elegí un paciente activo vinculado al cliente.');
+  }
+}
+
+router.post('/', auth, requireRole('admin'), async (req, res) => {
+  try {
+    const data = serviceData(req.body);
+    const result = await transact(administrativeKey, async (session) => {
+      if (data.estado === 'cancelado') throw new OperationError(400,'No se puede crear un servicio ya cancelado.');
+      schedule(data, null, req.body.confirmarHistorico);
+      await checkReferences(data, null, session);
+      const [created] = await Servicio.create([{ ...data, creadoPor: req.user._id }], { session });
+      await Cobertura.create([{ servicio: created._id, totalServicio: created.importe }], { session });
+      await recordAudit(session, req.user, 'alta', 'servicios', created._id);
+      return created;
+    });
+    res.status(201).json(result);
+  } catch (error) { operationFailure(res, error); }
 });
 
 /* ======================================================
    AGENDA DERIVADA DE SERVICIOS
    (admin / cliente / profesional)
 ====================================================== */
-router.get("/agenda", auth, async (req, res) => {
+router.get("/agenda", auth, requireRole("admin"), async (req, res) => {
   try {
     const { start, end } = req.query;
     if (!start || !end) {
       return res.status(400).json({ error: "Rango de fechas inválido" });
     }
 
+    const range = parseRange(start,end);
     const startDate = new Date(start);
-    const endDate = new Date(end);
-
-    const { rol, profesional, cliente } = req.user;
 
     const filtro = {
-      estado: "activo",
-      fechaInicio: { $lte: endDate },
+      fechaInicio: { $lt: range.until },
       $or: [
         { fechaFin: { $gte: startDate } },
-        { fechaFin: { $exists: false } }, // servicios indefinidos
+        { fechaFin: null }, // servicios indefinidos
       ],
     };
-
-    if (rol === "profesional") {
-      filtro.profesional = profesional;
-    }
-
-    if (rol === "cliente") {
-      filtro.cliente = cliente;
-    }
 
     const servicios = await Servicio.find(filtro)
       .populate("cliente", "nombreApellido")
@@ -115,19 +123,13 @@ router.get("/agenda", auth, async (req, res) => {
     const events = [];
 
     for (const s of servicios) {
-      const from = s.fechaInicio > startDate ? s.fechaInicio : startDate;
-      const to = s.fechaFin
-        ? s.fechaFin < endDate
-          ? s.fechaFin
-          : endDate
-        : endDate;
-
-      for (let d = new Date(from); d <= to; d = addDays(d, 1)) {
-        if (!s.diasSemana.includes(d.getDay())) continue;
+      const tipo = serviceType(s);
+      for (const day of occurrences(s, range)) {
+        const d = new Date(day);
 
         events.push({
           id: `${s._id}-${d.toISOString().slice(0, 10)}`,
-          title: `${s.tipoServicio?.nombre || "Servicio"} — ${
+          title: `${tipo.nombre} — ${
             s?.cliente?.nombreApellido || ""
           }`,
           start: formatDateTime(d, s.horaInicio),
@@ -137,7 +139,7 @@ router.get("/agenda", auth, async (req, res) => {
             servicioId: s._id.toString(),
             cliente: s?.cliente || null,
             profesional: s?.profesional || null,
-            tipoServicio: s?.tipoServicio || null,
+            tipoServicio: tipo,
             fecha: d.toISOString().slice(0, 10),
             horaInicio: s.horaInicio,
             horaFin: s.horaFin,
@@ -150,89 +152,65 @@ router.get("/agenda", auth, async (req, res) => {
 
     res.json(events);
   } catch (e) {
-    res.status(500).json({ error: e.message || "Error generando agenda" });
+    operationFailure(res,e);
   }
 });
 
 /* ======================================================
    EDITAR SERVICIO (ADMIN)
 ====================================================== */
-router.put("/:id", auth, requireRole("admin"), async (req, res) => {
+router.put('/:id', auth, requireRole('admin'), async (req, res) => {
   try {
-    const servicioActual = await Servicio.findById(req.params.id);
-    if (!servicioActual) return res.status(404).json({ error: "No encontrado" });
-
-    const importeAnterior = servicioActual.importe;
-    const cobertura = await Cobertura.findOne({ servicio: servicioActual._id });
-    if (req.body.importe !== undefined && !cobertura) {
-      return res.status(409).json({ error: "El servicio no tiene una cobertura asociada; no se actualizó el importe" });
-    }
-
-    const s = await Servicio.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
-    if (!s) return res.status(404).json({ error: "No encontrado" });
-
-    const coberturaDesincronizada = cobertura &&
-      Number(cobertura.totalServicio) !== Number(s.importe);
-    if (cobertura && (req.body.importe !== undefined || coberturaDesincronizada)) {
-      cobertura.totalServicio = s.importe;
-      recalcularCobertura(cobertura);
-      try {
-        await cobertura.save();
-      } catch (error) {
-        await Servicio.updateOne(
-          { _id: s._id, importe: s.importe },
-          { $set: { importe: importeAnterior } },
-        );
-        throw error;
+    const data = serviceData(req.body);
+    const result = await transact([administrativeKey, financeKey], async (session) => {
+      const existing = await Servicio.findById(req.params.id).session(session);
+      if (!existing) throw new OperationError(404, 'Servicio no encontrado');
+      if (data.estado === 'cancelado' && existing.estado !== 'cancelado') throw new OperationError(409,'Usá Cancelar para revisar el saldo y registrar el motivo.');
+      schedule(data, existing, req.body.confirmarHistorico);
+      if (data.estado === 'activo' && existing.estado !== 'activo') {
+        for (const key of ['cliente','tipoServicio','profesional']) data[key] ??= existing[key];
       }
-    }
-    res.json(s);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
+      await checkReferences(data, existing, session);
+      if (data.profesional && existing.profesional && String(data.profesional)!==String(existing.profesional)) {
+        data.historialProfesionales=[...(existing.historialProfesionales||[]),{profesional:existing.profesional,reemplazadoEn:new Date()}];
+      }
+      if (['cliente','paciente'].some(key=>data[key] && String(data[key])!==String(existing[key])) &&
+          await require('../models/Informe').exists({servicio:existing._id}).session(session)) {
+        throw new OperationError(409,'El servicio ya tiene informes. Conservá la identidad de la persona atendida.');
+      }
+      if (['activo', 'pausado'].includes(data.estado || existing.estado) && ['cliente', 'tipoServicio', 'profesional'].some((field) => !data[field] && !existing[field])) {
+        throw new OperationError(409, 'Para volver a operar el servicio, elegí cliente, profesional y tipo activos.');
+      }
+      const coverage = await Cobertura.findOne({ servicio: existing._id }).session(session);
+      if ((data.importe !== undefined && data.importe !== existing.importe) ||
+          (['finalizado','cancelado'].includes(existing.estado) && data.estado && existing.estado !== data.estado) ||
+          ['cliente','tipoServicio'].some(k=>data[k] !== undefined && String(data[k]) !== String(existing[k]))) {
+        requireEditable(coverage);
+      }
+      if (data.importe !== undefined && data.importe !== existing.importe && coverage && data.importe < coverage.totalPagado) throw new OperationError(409, 'El importe no puede ser inferior a lo ya abonado.');
+      if (data.importe !== undefined && data.importe !== existing.importe && !coverage) throw new OperationError(409, 'El servicio no tiene una cobertura asociada; no se actualizó el importe');
+      const updated = await Servicio.findByIdAndUpdate(req.params.id, data, { returnDocument: 'after', runValidators: true, session });
+      if (coverage && data.importe !== undefined && data.importe !== existing.importe && Number(coverage.totalServicio) !== Number(updated.importe)) {
+        coverage.totalServicio = updated.importe;
+        recalcularCobertura(coverage);
+        await coverage.save({ session });
+      }
+      await recordAudit(session, req.user, 'edicion', 'servicios', updated._id);
+      return updated;
+    });
+    res.json(result);
+  } catch (error) { operationFailure(res, error); }
 });
 
 /* ======================================================
    CANCELAR SERVICIO (ADMIN)
 ====================================================== */
 router.delete("/:id", auth, requireRole("admin"), async (req, res) => {
-  const s = await Servicio.findByIdAndUpdate(
-    req.params.id,
-    { estado: "cancelado" },
-    { new: true },
-  );
-  if (!s) return res.status(404).json({ error: "No encontrado" });
-  res.json({ ok: true });
-});
-
-router.delete("/:id/permanent", auth, requireRole("admin"), async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) {
-    return res.status(400).json({ error: "Identificador de servicio inválido" });
-  }
-
-  let session;
   try {
-    session = await mongoose.startSession();
-    let outcome;
-    await session.withTransaction(async () => {
-      outcome = await deleteServiceAndCoverage({
-        serviceId: req.params.id,
-        session,
-        Servicio,
-        Cobertura,
-      });
-    });
-    res.status(outcome.status).json(outcome.body || { error: outcome.error });
-  } catch (_error) {
-    res.status(503).json({
-      error: "No se pudo completar la eliminación atómica; no se confirmó ningún cambio",
-    });
-  } finally {
-    if (session) await session.endSession();
-  }
+    res.json(await resolveBalance(req.params.id,req.body,req.user,true));
+  } catch (error) { operationFailure(res,error); }
 });
+
+registerPermanent(router, 'servicios');
 
 module.exports = router;

@@ -21,6 +21,8 @@ const AsignacionSchema = new Schema(
       type: Date,
       default: Date.now,
     },
+    clienteEliminado: { type: Boolean, default: false },
+    profesionalEliminado: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

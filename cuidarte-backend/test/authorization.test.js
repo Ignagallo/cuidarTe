@@ -62,10 +62,12 @@ test("applies admin and superadmin policies to every coverage endpoint", () => {
   const expected = new Map([
     ["GET /", ["admin"]],
     ["PUT /:id", ["admin"]],
+    ["POST /:id/anular-saldo", ["admin"]],
     ["POST /:servicioId/pagos", ["admin"]],
     ["PUT /:coberturaId/pagos/:pagoId", ["admin"]],
     ["DELETE /:coberturaId/pagos/:pagoId", ["admin"]],
-    ["DELETE /:id/permanent", ["admin"]],
+    ["DELETE /:id/permanent", ["superadmin"]],
+    ["GET /:id/permanent", ["superadmin"]],
   ]);
 
   const actual = new Map();
@@ -91,13 +93,14 @@ test("service creation and permanent deletion have distinct role policies", () =
   };
 
   assert.deepEqual(findPolicy("POST", "/"), ["admin"]);
-  assert.deepEqual(findPolicy("DELETE", "/:id/permanent"), ["admin"]);
+  assert.deepEqual(findPolicy("DELETE", "/:id/permanent"), ["superadmin"]);
 });
 
-test("permanent deletion of users and professionals is authenticated and admin-only", () => {
+test("permanent deletion of administrative records requires a superadmin session", () => {
   const routes = [
     [require("../routes/usuarios"), "users"],
     [require("../routes/profesionales"), "professionals"],
+    [require("../routes/clientes"), "clients"],
   ];
 
   for (const [router, resource] of routes) {
@@ -107,7 +110,7 @@ test("permanent deletion of users and professionals is authenticated and admin-o
     assert.ok(route, `${resource} permanent deletion route should exist`);
     assert.equal(route.route.stack[0].handle.name, "auth");
     const policy = route.route.stack.find((layer) => layer.handle.allowedRoles);
-    assert.deepEqual(policy?.handle.allowedRoles, ["admin"]);
+    assert.deepEqual(policy?.handle.allowedRoles, ["superadmin"]);
   }
 });
 

@@ -1,95 +1,35 @@
-// components/ActionMenu.js
-"use client";
+'use client';
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Ellipsis, Pencil, PauseCircle, KeyRound, ArrowUpRight } from 'lucide-react';
+import Button from './Button';
+
+const byLabel = { Editar: ['edit', Pencil], Desactivar: ['warning', PauseCircle], Cancelar: ['warning', PauseCircle], 'Resetear contraseña': ['warning', KeyRound] };
 
 export default function ActionMenu({ actions }) {
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef(null);
-  const [pos, setPos] = useState(null);
-
+  const [position, setPosition] = useState(null);
+  const anchor = useRef(null);
+  const menu = useRef(null);
+  const close = () => { setPosition(null); anchor.current?.focus({ preventScroll: true }); };
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
-    if (open) document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
-
-  const openMenu = () => {
-    if (!buttonRef.current) return;
-    const rect = buttonRef.current.getBoundingClientRect();
-
-    setPos({
-      top: rect.top + rect.height / 2,
-      left: rect.left - 12, // 👈 abre hacia la izquierda
-    });
-
-    setOpen(true);
-  };
-
-  return (
-    <>
-      {/* BOTÓN */}
-      <div className="flex justify-center">
-        <button
-          ref={buttonRef}
-          onClick={openMenu}
-          className="
-            h-9 w-9 rounded-full
-            bg-[#1D4A74] text-white
-            flex items-center justify-center
-            shadow-lg
-            hover:bg-[#163b5c]
-            transition
-          "
-        >
-          ⋮
-        </button>
-      </div>
-
-      {/* MENÚ */}
-      {open &&
-        pos &&
-        createPortal(
-          <>
-            {/* Overlay */}
-            <div
-              className="fixed inset-0 bg-black/40 z-40"
-              onClick={() => setOpen(false)}
-            />
-
-            {/* Acciones */}
-            <div
-              className="fixed z-50 flex flex-col gap-3"
-              style={{
-                top: pos.top,
-                left: pos.left,
-                transform: "translate(-100%, -50%)", // 👈 izquierda + centrado
-              }}
-            >
-              {actions.map((action, i) => (
-                <button
-                  key={i}
-                  onClick={() => {
-                    setOpen(false);
-                    action.onClick();
-                  }}
-                  className={`
-                    flex items-center gap-2
-                    px-4 py-2 rounded-full
-                    shadow-md text-sm font-medium
-                    ${action.className}
-                    transition hover:scale-[1.05]
-                  `}
-                >
-                  <span>{action.icon}</span>
-                  <span>{action.label}</span>
-                </button>
-              ))}
-            </div>
-          </>,
-          document.body
-        )}
-    </>
-  );
+    if (!position) return;
+    menu.current?.querySelector('button')?.focus();
+    const key = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); setPosition(null); anchor.current?.focus({ preventScroll: true }); }
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      const buttons = [...(menu.current?.querySelectorAll('button') || [])];
+      const current = buttons.indexOf(document.activeElement);
+      event.preventDefault(); buttons[(current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [position]);
+  if (!actions.length) return null;
+  return <><Button ref={anchor} size="icon" appearance="soft" variant="view" icon={Ellipsis} aria-label="Más acciones" title="Más acciones" aria-expanded={Boolean(position)} onClick={() => {
+    const rect = anchor.current.getBoundingClientRect();
+    setPosition({ top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - actions.length * 48 - 20)), left: Math.max(8, Math.min(rect.right - 220, window.innerWidth - 228)) });
+  }} />{position && createPortal(<><div className="fixed inset-0 z-40" onClick={close} /><div ref={menu} style={position} className="fixed z-50 grid w-[220px] gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+    {actions.map((action) => { const [variant, Icon] = byLabel[action.label] || ['view', ArrowUpRight]; return <Button key={action.label} variant={action.variant || variant} appearance="soft" size="sm" icon={Icon} onClick={() => { close(); action.onClick(); }}>{action.label}</Button>; })}
+  </div></>, document.body)}</>;
 }

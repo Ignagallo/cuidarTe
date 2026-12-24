@@ -4,7 +4,7 @@ import { createContext } from "react";
 
 const AdminAuthContext = createContext({
   isSuperadmin: false,
-  canDeleteRecords: false,
+  features: { honorarios: false },
   registerUnsavedForm: () => {},
   notify: () => {},
 });

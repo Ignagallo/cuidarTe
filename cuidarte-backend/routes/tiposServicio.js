@@ -5,6 +5,7 @@ const router = express.Router();
 const TipoServicio = require("../models/TipoServicio");
 const auth = require("../middleware/auth");
 const requireRole = require("../middleware/requireRole");
+const { registerPermanent } = require('../utils/eliminacionAdministrativa');
 
 /* ================= LISTAR ================= */
 router.get("/", auth, requireRole("admin"), async (_req, res) => {
@@ -28,7 +29,7 @@ router.put("/:id", auth, requireRole("admin"), async (req, res) => {
     const item = await TipoServicio.findByIdAndUpdate(
       req.params.id,
       req.body,
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!item)
       return res.status(404).json({ error: "No encontrado" });
@@ -43,12 +44,14 @@ router.delete("/:id", auth, requireRole("admin"), async (req, res) => {
   const item = await TipoServicio.findByIdAndUpdate(
     req.params.id,
     { activo: false },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!item)
     return res.status(404).json({ error: "No encontrado" });
   res.json({ ok: true });
 });
+
+registerPermanent(router, 'tiposServicio');
 
 module.exports = router;
 
