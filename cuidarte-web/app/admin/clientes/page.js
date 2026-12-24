@@ -1,176 +1,93 @@
-// app/admin/clientes/page.js
-"use client";
+'use client';
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import ClienteModal from "./ClienteModal";
-import DeletePermanentlyButton from "@/components/DeletePermanentlyButton";
-import { apiFetch } from "@/lib/api";
+import { documentLabel, displayName } from '@/lib/personas.mjs';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { UsersRound, Pencil, UserRound, PauseCircle, CircleCheck } from 'lucide-react';
+import ClienteModal from './ClienteModal';
+import PacientesClienteModal from './PacientesClienteModal';
+import DeletePermanentlyButton from '@/components/DeletePermanentlyButton';
+import RecordStatusFilter from '@/components/RecordStatusFilter';
+import { useAdminTable } from '@/components/AdminTableControls';
+import AdminDataTable, { PageHeader, TableToolbar, SearchInput, Metrics, ActionGroup } from '@/components/AdminTable';
+import Button from '@/components/Button';
+import EstadoBadge from '@/components/EstadoBadge';
+import { estadosPerfil } from '@/lib/estados';
+import { apiFetch } from '@/lib/api';
+import { normalizeSearch } from '@/lib/search';
 
 export default function ClientesPage() {
   const [clientes, setClientes] = useState([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('activos');
+  const [detail, setDetail] = useState(null);
+  const [clientId, setClientId] = useState('');
+  const [initialPatient, setInitialPatient] = useState('');
+  const [changing, setChanging] = useState('');
 
   const fetchClientes = useCallback(async () => {
-    setLoading(true);
-    setError("");
+    setLoading(true); setError('');
     try {
-      const data = await apiFetch("/api/clientes?includeInactive=true");
-      setClientes(Array.isArray(data) ? data : []);
-      return true;
-    } catch (err) {
-      setError(err.message || "No se pudieron cargar los clientes");
-      setClientes([]);
-      return false;
-    } finally {
-      setLoading(false);
-    }
+      const data = await apiFetch('/api/clientes?includeInactive=true');
+      const records = Array.isArray(data) ? data : [];
+      setClientes(records); return records;
+    } catch (error) { setError(error.message || 'No se pudieron cargar los clientes'); return false; }
+    finally { setLoading(false); }
   }, []);
 
   useEffect(() => {
-    fetchClientes();
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('cliente') || '';
+    if (params.get('accion') === 'nuevo') { setEditing(null);setOpen(true); }
+    if (id) { setClientId(id); setStatus('todos'); }
+    fetchClientes().then((rows) => {
+      if (id && params.get('accion') === 'paciente' && Array.isArray(rows)) {
+        const client = rows.find((item) => item._id === id);
+        if (client) { setInitialPatient(params.get('paciente') || ''); setDetail(client); }
+      }
+    });
   }, [fetchClientes]);
 
-  const desactivarCliente = async (cliente) => {
-    if (!confirm(`¿Desactivar a ${cliente.nombreApellido}?`)) return;
-    try {
-      await apiFetch(`/api/clientes/${cliente._id}`, { method: "DELETE" });
-      await fetchClientes();
-    } catch (e) {
-      setError(e.message || "No se pudo desactivar el cliente");
-    }
-  };
+  async function changeStatus(cliente) {
+    if (changing) return;
+    const activo = !cliente.activo;
+    if (!activo && !confirm(`¿Desactivar a ${cliente.nombreApellido}?`)) return;
+    setChanging(cliente._id);
+    try { await apiFetch(`/api/clientes/${cliente._id}/estado`, { method: 'PATCH', body: JSON.stringify({ activo }) }); await fetchClientes(); }
+    catch (error) { setError(error.message || 'No se pudo cambiar el estado del cliente'); }
+    finally { setChanging(''); }
+  }
 
-  const filteredClientes = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("es");
-    if (!query) return clientes;
-    return clientes.filter((cliente) =>
-      [cliente.nombreApellido, cliente.dni, cliente.telefono]
-        .filter(Boolean)
-        .some((value) => value.toLocaleLowerCase("es").includes(query)),
-    );
-  }, [clientes, search]);
-
-  return (
-    <div className="space-y-6 animate-[fadeIn_0.2s_ease-out]">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#1D4A74]">Clientes</h1>
-          <p className="mt-1 text-sm text-slate-600">Administrá perfiles y accesos de clientes.</p>
-        </div>
-        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
-          <label className="sr-only" htmlFor="buscar-clientes">Buscar clientes</label>
-          <input
-            id="buscar-clientes"
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar por nombre, DNI o teléfono"
-            className="min-w-0 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-[#1D4A74] outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A] sm:w-72"
-          />
-
-          <button
-            type="button"
-            onClick={() => {
-              setEditing(null);
-              setOpen(true);
-            }}
-            className="
-            px-4 py-2
-            rounded-xl
-            bg-[#1D4A74]
-            text-white
-            shadow-md
-            hover:bg-[#163a5c]
-            transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A] focus-visible:ring-offset-2
-          "
-          >
-            + Nuevo cliente
-          </button>
-        </div>
-      </div>
-
-      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-
-      {loading ? (
-        <p role="status" className="py-10 text-center text-slate-600">Cargando clientes…</p>
-      ) : filteredClientes.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center text-slate-600 shadow-sm">
-          {clientes.length === 0 ? "Todavía no hay clientes registrados." : "No hay clientes que coincidan con la búsqueda."}
-        </div>
-      ) : (
-        <>
-          <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-[#1D4A74] text-white">
-                <tr>
-                  <th scope="col" className="px-5 py-4 font-semibold">Cliente</th>
-                  <th scope="col" className="px-5 py-4 font-semibold">DNI</th>
-                  <th scope="col" className="px-5 py-4 font-semibold">Teléfono</th>
-                  <th scope="col" className="px-5 py-4 text-center font-semibold">Estado</th>
-                  <th scope="col" className="px-5 py-4 text-right font-semibold">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredClientes.map((cliente) => (
-                  <tr key={cliente._id} className="border-t border-slate-100 hover:bg-slate-50">
-                    <td className="px-5 py-4 font-medium text-[#1D4A74]">{cliente.nombreApellido}</td>
-                    <td className="px-5 py-4 text-slate-700">{cliente.dni}</td>
-                    <td className="px-5 py-4 text-slate-700">{cliente.telefono || "—"}</td>
-                    <td className="px-5 py-4 text-center"><StatusBadge active={cliente.activo} /></td>
-                    <td className="px-5 py-4">
-                      <div className="flex flex-wrap justify-end gap-2">
-                        <button type="button" onClick={() => { setEditing(cliente); setOpen(true); }} className="rounded-lg px-3 py-2 text-[#1D4A74] hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Editar</button>
-                        {cliente.activo && <button type="button" onClick={() => desactivarCliente(cliente)} className="rounded-lg px-3 py-2 text-amber-800 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Desactivar</button>}
-                        <DeletePermanentlyButton label="Eliminar definitivamente" recordLabel={cliente.nombreApellido} endpoint={`/api/clientes/${cliente._id}/permanent`} onDeleted={fetchClientes} />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <ul className="grid gap-3 md:hidden">
-            {filteredClientes.map((cliente) => (
-              <li key={cliente._id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="break-words font-semibold text-[#1D4A74]">{cliente.nombreApellido}</h2>
-                    <p className="mt-1 text-sm text-slate-600">DNI {cliente.dni} · {cliente.telefono || "Sin teléfono"}</p>
-                  </div>
-                  <StatusBadge active={cliente.activo} />
-                </div>
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                  <button type="button" onClick={() => { setEditing(cliente); setOpen(true); }} className="min-h-10 rounded-lg px-3 py-2 text-sm text-[#1D4A74] hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Editar</button>
-                  {cliente.activo && <button type="button" onClick={() => desactivarCliente(cliente)} className="min-h-10 rounded-lg px-3 py-2 text-sm text-amber-800 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Desactivar</button>}
-                  <DeletePermanentlyButton label="Eliminar definitivamente" recordLabel={cliente.nombreApellido} endpoint={`/api/clientes/${cliente._id}/permanent`} onDeleted={fetchClientes} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {/* Modal */}
-      {open && (
-        <ClienteModal
-          editing={editing}
-          onClose={() => setOpen(false)}
-          onSaved={fetchClientes}
-        />
-      )}
-    </div>
-  );
-}
-
-function StatusBadge({ active }) {
-  return (
-    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-      {active ? "Activo" : "Inactivo"}
-    </span>
-  );
+  const filtered = useMemo(() => clientes.filter((client) => (!clientId || client._id === clientId) && (status === 'todos' || Boolean(client.activo) === (status === 'activos')) &&
+    [client.nombreApellido, String(client.dni).replaceAll(".",""), documentLabel(client), client.telefono, client.email].some((value) => normalizeSearch(value).includes(normalizeSearch(search)))), [clientes, search, status, clientId]);
+  const table = useAdminTable(filtered, `${search}/${status}/${clientId}`, { priority: (item) => item.activo ? 0 : 1, sorters: {
+    nombre: { label: 'Nombre', value: (item) => item.nombreApellido }, dni: { label: 'DNI', value: (item) => item.dni }, telefono: { label: 'Teléfono', value: (item) => item.telefono },
+  } });
+  const active = clientes.filter((client) => client.activo).length;
+  const columns = [
+    { key: 'nombre', label: 'Cliente', primary: true, render: (client) => <div><strong>{displayName(client)}</strong><p className="text-xs font-normal text-slate-500 break-all">{client.email}</p></div> },
+    { key: 'dni', label: 'Documento', render: documentLabel },
+    { key: 'telefono', label: 'Teléfono', render: (client) => client.telefono || '—' },
+    { key: 'estado', label: 'Estado', render: (client) => <EstadoBadge estado={client.activo ? 'activo' : 'inactivo'} catalogo={estadosPerfil} /> },
+    { key: 'acciones', label: 'Acciones', actions: true, render: (client) => <ActionGroup>
+      <Button variant="view" appearance="soft" size="sm" icon={UserRound} onClick={() => setDetail(client)}>Ficha</Button>
+      <Button variant="edit" appearance="soft" size="sm" icon={Pencil} onClick={() => { setEditing(client); setOpen(true); }}>Editar</Button>
+      <Button variant={client.activo ? 'warning' : 'success'} appearance="soft" size="sm" icon={client.activo ? PauseCircle : CircleCheck} busy={changing === client._id} disabled={Boolean(changing)} onClick={() => changeStatus(client)}>{client.activo ? 'Desactivar' : 'Reactivar'}</Button>
+      <DeletePermanentlyButton recordLabel={client.nombreApellido} endpoint={`/api/clientes/${client._id}/permanent`} onDeleted={fetchClientes} />
+    </ActionGroup> },
+  ];
+  return <div className="space-y-4 min-w-0">
+    <PageHeader title="Clientes" description="Administrá datos de contacto, servicios e informes." icon={UsersRound} actionLabel="Nuevo cliente" action={() => { setEditing(null); setOpen(true); }} />
+    <Metrics items={[{ label: 'Total', value: clientes.length }, { label: 'Activos', value: active, variant: 'success' }, { label: 'Inactivos', value: clientes.length - active }]} />
+    <TableToolbar table={table} active={Boolean(search || clientId || status !== 'activos')} onClear={() => { setSearch(''); setStatus('activos'); setClientId(''); }}>
+      <SearchInput label="Buscar clientes" placeholder="Nombre, DNI, correo o teléfono" value={search} onChange={setSearch} /><RecordStatusFilter value={status} onChange={setStatus} />
+      {clientId && <Button appearance="soft" onClick={() => setClientId('')}>Mostrar todos los clientes</Button>}
+    </TableToolbar>
+    <AdminDataTable table={table} columns={columns} totalCount={clientes.length} loading={loading} error={error} onRetry={fetchClientes} empty="No hay clientes que coincidan con los filtros." />
+    {detail && <PacientesClienteModal key={detail._id} cliente={detail} initialPatient={initialPatient} onClose={() => { setDetail(null); setInitialPatient(''); }} />}
+    {open && <ClienteModal editing={editing} onClose={() => setOpen(false)} onSaved={fetchClientes} />}
+  </div>;
 }

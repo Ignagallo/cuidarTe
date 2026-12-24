@@ -39,6 +39,8 @@ const usuarioSchema = new mongoose.Schema(
 
     tokenVersion: { type: Number, default: 0 },
 
+    recuperacion: { type: mongoose.Schema.Types.Mixed, select: false },
+    asistenciaSolicitada: { type: Date, select: false },
     passwordResetTokenHash: { type: String, select: false },
     passwordResetExpiresAt: { type: Date, select: false },
 
@@ -51,10 +53,9 @@ const usuarioSchema = new mongoose.Schema(
 );
 
 // Hash password
-usuarioSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+usuarioSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
   this.password = await hashPassword(this.password);
-  next();
 });
 
 usuarioSchema.methods.compararPassword = function (password) {

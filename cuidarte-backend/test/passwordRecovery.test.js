@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const bcrypt = require("bcryptjs");
 const isTokenVersionCurrent = require("../utils/isTokenVersionCurrent");
 const {
-  PASSWORD_RESET_TTL_MS,
+  PASSWORD_RESET_TTL_MS, codeHash,
   hashPasswordResetToken,
 } = require("../utils/passwordRecovery");
 const {
@@ -75,7 +75,7 @@ function harness({ activeUser = true, emailConfigured = true, sendRecoveryEmail 
     users,
     emailConfigured,
     sendRecoveryEmail: send,
-    frontendBaseUrl: "https://cuidarte.example",
+    key: 'test',
     now: () => FIXED_NOW,
   });
 
@@ -97,10 +97,9 @@ test("registered and unregistered recovery requests have equivalent responses", 
   assert.equal(registered.state.sent.length, 1);
   assert.equal(unregistered.state.sent.length, 0);
 
-  const resetUrl = new URL(registered.state.sent[0].resetUrl);
-  const rawToken = resetUrl.searchParams.get("token");
-  assert.match(rawToken, /^[a-f0-9]{64}$/);
-  assert.equal(registered.state.stored.tokenHash, hashPasswordResetToken(rawToken));
+  const rawToken = registered.state.sent[0].code;
+  assert.match(rawToken, /^\d{6}$/);
+  assert.equal(registered.state.stored.tokenHash, codeHash('person@example.com',rawToken,'test'));
   assert.notEqual(registered.state.stored.tokenHash, rawToken);
   assert.equal(JSON.stringify(registeredResponse.body).includes(rawToken), false);
   assert.equal(registered.state.stored.expiresAt.getTime(), FIXED_NOW + PASSWORD_RESET_TTL_MS);

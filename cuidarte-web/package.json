@@ -2,11 +2,18 @@
   "name": "cuidarte-web",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "overrides": {
+    "postcss": "$postcss"
+  },
   "scripts": {
-    "dev": "next dev --turbopack --port 3000",
+    "dev": "next dev --turbopack --hostname localhost --port 31845",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint .",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.19",
@@ -16,7 +23,8 @@
     "@fullcalendar/timegrid": "^6.1.20",
     "framer-motion": "^12.27.1",
     "lucide-react": "^0.563.0",
-    "next": "15.4.10",
+    "next": "15.5.29",
+    "pdfjs-dist": "6.5.438",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-icons": "^5.5.0"
@@ -26,8 +34,8 @@
     "@tailwindcss/postcss": "^4",
     "autoprefixer": "^10.4.21",
     "eslint": "^9",
-    "eslint-config-next": "15.4.6",
-    "postcss": "^8.5.6",
+    "eslint-config-next": "15.5.29",
+    "postcss": "8.5.23",
     "tailwindcss": "^4.1.11"
   }
 }

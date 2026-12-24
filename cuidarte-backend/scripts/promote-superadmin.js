@@ -1,7 +1,7 @@
-require("dotenv").config();
 const mongoose = require("mongoose");
 const readline = require("readline/promises");
 const Usuario = require("../models/Usuario");
+const { loadEnvironment, connectChecked, requireScriptTarget } = require('../utils/environment');
 
 async function promoteSuperadmin({ email, UsuarioModel, confirmPromotion }) {
   const existingSuperadmin = await UsuarioModel.exists({ rol: "superadmin", activo: true });
@@ -27,13 +27,13 @@ async function promoteSuperadmin({ email, UsuarioModel, confirmPromotion }) {
 
 async function main() {
   const email = process.argv[2]?.trim().toLowerCase();
-  if (!email || !process.env.MONGO_URI) {
+  if (!email) {
     throw new Error("Uso: node scripts/promote-superadmin.js correo@dominio.com (requiere MONGO_URI)");
   }
 
-  await mongoose.connect(process.env.MONGO_URI, {
-    ...(process.env.DB_NAME ? { dbName: process.env.DB_NAME } : {}),
-  });
+  const config = loadEnvironment({ development: process.argv.includes('--development') });
+  requireScriptTarget(config, true);
+  await connectChecked(mongoose, config);
 
   await promoteSuperadmin({
     email,

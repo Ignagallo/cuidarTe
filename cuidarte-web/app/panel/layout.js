@@ -6,6 +6,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getMe } from "@/lib/api";
+import {sessionHome} from '@/lib/sessionHome.mjs';
 import AdminLoading from "@/components/AdminLoading";
 
 const COLLAPSED_WIDTH = 64;
@@ -24,14 +25,15 @@ export default function PanelLayout({ children }) {
         router.replace("/login");
         return;
       }
-      if (u.rol === "admin") {
-        router.replace("/admin");
+      const target=sessionHome(u);
+      if (target!==pathname) {
+        router.replace(target);
         return;
       }
       setUser(u);
       setChecking(false);
     });
-  }, [router]);
+  }, [router,pathname]);
 
   if (checking) return <AdminLoading />;
 

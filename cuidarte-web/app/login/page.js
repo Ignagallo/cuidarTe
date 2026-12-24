@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import {sessionHome} from '@/lib/sessionHome.mjs';
 import Modal from "@/components/Modal";
 
 export default function LoginPage() {
@@ -14,6 +15,9 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [code, setCode] = useState("");
+  const [grant, setGrant] = useState("");
+  const [repeat, setRepeat] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [confirmLanding, setConfirmLanding] = useState(false);
@@ -36,14 +40,7 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
 
-      if (data.requiereCambioPassword) {
-        router.replace("/cambiar-password");
-        return;
-      }
-
-      const rol = data?.rol || "cliente";
-      if (rol === "admin" || rol === "superadmin") router.replace("/admin");
-      else router.replace("/panel");
+      router.replace(sessionHome(data));
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -51,26 +48,23 @@ export default function LoginPage() {
     }
   };
 
-  const onForgotPassword = async (e) => {
+  function switchMode(next) {
+    setErr(""); setMsg(""); setMode(next); setCode(""); setGrant(""); setRepeat(""); setPassword("");
+  }
+  const onForgotPassword = async (e, step = mode) => {
     e.preventDefault();
-    setErr("");
-    setMsg("");
-    setLoading(true);
-
+    if (loading) return;
+    if (step === 'reset' && password !== repeat) return setErr('Las contraseñas no coinciden.');
+    setErr(""); setMsg(""); setLoading(true);
     try {
-      const resp = await apiFetch("/api/usuarios/forgot-password", {
-        method: "POST",
-        body: JSON.stringify({ email }),
-      });
-
-      setMsg(
-        resp.message || "Solicitud recibida. Revisá tu correo si la cuenta está activa.",
-      );
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setLoading(false);
-    }
+      const endpoint = { forgot: 'forgot-password', code: 'verificar-codigo', reset: 'reset-password', help: 'asistencia' }[step];
+      const body = step === 'reset' ? { token: grant, password } : step === 'code' ? { email, code } : { email };
+      const result = await apiFetch('/api/usuarios/' + endpoint, { method: 'POST', body: JSON.stringify(body) });
+      switchMode({ forgot: 'code', code: 'reset', reset: 'login', help: 'login' }[step]);
+      if (step === 'code') setGrant(result.token);
+      setMsg(step === 'reset' ? 'Contraseña actualizada. Ya podés ingresar.' : result.message || '');
+    } catch (error) { setErr(error.message); }
+    finally { setLoading(false); }
   };
 
   return (
@@ -125,7 +119,7 @@ export default function LoginPage() {
             <p className="text-sm text-gray-500">
               {mode === "login"
                 ? "Ingresá tus credenciales para continuar"
-                : "Ingresá el email asociado a tu cuenta"}
+                : mode === 'code' ? 'Ingresá el código de seis dígitos que recibiste por correo.' : mode === 'reset' ? 'Elegí una contraseña nueva.' : "Ingresá el email asociado a tu cuenta"}
             </p>
           </div>
 
@@ -133,7 +127,7 @@ export default function LoginPage() {
             <input
               className="w-full text-[#1D4A74] border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-[#04BF8A] transition"
               placeholder="Email"
-              type="email"
+              type="email" autoComplete="username" readOnly={['code','reset'].includes(mode)} aria-label="Correo electrónico"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -142,13 +136,18 @@ export default function LoginPage() {
             {mode === "login" && (
               <input
                 className="w-full text-[#1D4A74] border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-[#04BF8A] transition"
-                placeholder="Contraseña"
+                autoComplete="current-password" placeholder="Contraseña"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
             )}
+            {mode === 'code' && <input required aria-label="Código de seis dígitos" className="cu-control w-full" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="Código de 6 dígitos" value={code} onChange={e=>setCode(e.target.value)} />}
+            {mode === 'reset' && <>
+              <input required className="cu-control w-full" type="password" minLength={6} autoComplete="new-password" placeholder="Nueva contraseña" value={password} onChange={e=>setPassword(e.target.value)} />
+              <input required className="cu-control w-full" type="password" minLength={6} autoComplete="new-password" placeholder="Confirmá la contraseña" value={repeat} onChange={e=>setRepeat(e.target.value)} />
+            </>}
           </div>
 
           {err && <p className="text-red-600 text-sm">{err}</p>}
@@ -163,14 +162,16 @@ export default function LoginPage() {
               ? "Procesando…"
               : mode === "login"
                 ? "Entrar"
-                : "Enviar instrucciones"}
+                : ({forgot:"Enviar código", code:"Verificar código", reset:"Guardar contraseña", help:"Solicitar asistencia"})[mode]}
           </button>
 
-          <div className="text-xs text-center text-gray-500">
+          <div className="text-sm text-center text-slate-600 grid gap-3">
+            {mode === 'code' && <button type="button" disabled={loading} onClick={e=>onForgotPassword(e,'forgot')}>Reenviar código</button>}
+            {['forgot','code'].includes(mode) && <button type="button" disabled={loading} onClick={()=>switchMode('help')}>No tengo acceso al correo · Pedir ayuda a un superadministrador</button>}
             {mode === "login" ? (
               <button
                 type="button"
-                onClick={() => setMode("forgot")}
+                disabled={loading} onClick={() => switchMode("forgot")}
                 className="underline hover:text-[#1D4A74]"
               >
                 ¿Olvidaste tu contraseña?
@@ -178,7 +179,7 @@ export default function LoginPage() {
             ) : (
               <button
                 type="button"
-                onClick={() => setMode("login")}
+                disabled={loading} onClick={() => switchMode("login")}
                 className="underline hover:text-[#1D4A74]"
               >
                 Volver al inicio de sesión

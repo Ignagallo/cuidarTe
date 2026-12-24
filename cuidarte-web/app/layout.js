@@ -1,20 +1,22 @@
 // cuidarte-web/app/layout.js
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-
 export const metadata = {
-  title: "CuidarTE",
-  description: "Aplicación de CuidarTE para usuarios clientes, administradores y profesionales.",
-  icons: { icon: "/favicon.png?v=3" },
+  title: "Cuidarte",
+  description: "Aplicación de Cuidarte para clientes, profesionales y administradores.",
+  icons: {
+    icon: [
+      { url: "/favicon.png?v=4", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+    <html lang="es-AR">
+      <body className="antialiased">
         {children}
       </body>
     </html>

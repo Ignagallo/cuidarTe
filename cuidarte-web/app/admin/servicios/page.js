@@ -1,378 +1,126 @@
-// app/admin/servicios/page.js
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import { apiFetch } from "@/lib/api";
-import ServicioFormModal from "./ServicioFormModal";
-import ActionMenu from "@/components/ActionMenu";
-import DeletePermanentlyButton from "@/components/DeletePermanentlyButton";
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarDays, Pencil, Eye, PauseCircle, CircleCheck, Ban } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
+import ServicioFormModal from './ServicioFormModal';
+import DeletePermanentlyButton from '@/components/DeletePermanentlyButton';
+import { useAdminTable } from '@/components/AdminTableControls';
+import AdminDataTable, { PageHeader, TableToolbar, SearchInput, Metrics, ActionGroup } from '@/components/AdminTable';
+import Button from '@/components/Button';
+import EstadoBadge from '@/components/EstadoBadge';
+import ServiceDetails from './ServiceDetails';
+import { hoyArgentina } from '@/lib/regional';
+import { normalizeSearch } from '@/lib/search';
+import BalanceModal from '@/components/BalanceModal';
+import { estadosServicio, estadosCobertura } from '@/lib/estados';
+import { fechaArgentina, pesos } from '@/lib/regional';
+
+const statePriority = { pausado: 0, activo: 1, finalizado: 2, cancelado: 3 };
+const typeName = (service) => service.tipoServicio?.nombre || service.referenciasHistoricas?.tipoServicio?.nombre || 'Servicio sin tipo disponible';
+const date = (value) => fechaArgentina(value?.slice(0, 10));
+const days = (values = []) => [...values].sort((a,b)=>(a||7)-(b||7)).map((day) => ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][day]).join(', ');
+const period = (service) => `${date(service.fechaInicio)} – ${service.fechaFin ? date(service.fechaFin) : 'Indefinido'}`;
 
 export default function ServiciosAdminPage() {
   const [servicios, setServicios] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
+  const [error, setError] = useState('');
   const [clientes, setClientes] = useState([]);
   const [profesionales, setProfesionales] = useState([]);
-
-  const [search, setSearch] = useState("");
-  const [estadoFilter, setEstadoFilter] = useState("todos");
+  const [search, setSearch] = useState('');
+  const [estadoFilter, setEstadoFilter] = useState('activo');
+  const [serviceId, setServiceId] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [detail, setDetail] = useState(null);
   const [tiposServicio, setTiposServicio] = useState([]);
+  const [cancel,setCancel]=useState(null);
+  const [changing, setChanging] = useState('');
 
-  /* ================= CARGA ================= */
-  const load = async () => {
-    try {
-      setLoading(true);
-      const data = await apiFetch("/api/servicios");
-      setServicios(Array.isArray(data) ? data : []);
-      setErr("");
-      return true;
-    } catch (e) {
-      setErr(e.message);
-      setServicios([]);
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadAux = async () => {
-    const [c, p] = await Promise.all([
-      apiFetch("/api/clientes"),
-      apiFetch("/api/profesionales"),
-    ]);
-    setClientes(c);
-    setProfesionales(p);
-  };
-  const loadTiposServicio = async () => {
-    const data = await apiFetch("/api/tipos-servicio");
-    setTiposServicio(data);
-  };
-
+  async function load() {
+    setLoading(true); setError('');
+    try { const data = await apiFetch('/api/servicios'); const rows = Array.isArray(data) ? data : []; setServicios(rows); return rows; }
+    catch (error) { setError(error.message); return false; }
+    finally { setLoading(false); }
+  }
+  async function loadAux() {
+    const [clients, professionals, types] = await Promise.all([apiFetch('/api/clientes'), apiFetch('/api/profesionales'), apiFetch('/api/tipos-servicio')]);
+    setClientes(clients); setProfesionales(professionals); setTiposServicio(types);
+  }
   useEffect(() => {
-    load();
-    loadAux();
-    loadTiposServicio();
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('servicio') || '';
+    setClienteId(params.get('cliente') || '');
+    const state = params.get('estado');
+    setServiceId(id);
+    setEstadoFilter(Object.hasOwn(estadosServicio,state)?state:id || state==='todos'?'todos':'activo');
+    load().then((rows) => {
+      if (params.get('accion') === 'nuevo') { setEditing(null); setModalOpen(true); }
+      if (params.get('accion') === 'ver' && Array.isArray(rows)) setDetail(rows.find(row=>row._id===id));
+      if (params.get('accion') === 'editar' && Array.isArray(rows)) {
+        const service = rows.find((item) => item._id === id);
+        if (service) { setEditing(service); setModalOpen(true); }
+      }
+    });
+    loadAux().catch((error) => setError(error.message));
   }, []);
 
-  /* ================= FILTRO ================= */
+  const [clienteId,setClienteId] = useState('');
   const filtered = useMemo(() => {
-    return servicios.filter((s) =>
-      (estadoFilter === "todos" || s.estado === estadoFilter) &&
-      `${s.tipoServicio?.nombre}
-       ${s.cliente?.nombreApellido}
-       ${s.profesional?.nombreApellido}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-    );
-  }, [servicios, search, estadoFilter]);
+    const query = normalizeSearch(search);
+    return servicios.filter((service) => (!clienteId || service.cliente?._id === clienteId) && (!serviceId || service._id === serviceId) && (estadoFilter === 'todos' || service.estado === estadoFilter) &&
+      [typeName(service), service.cliente?.nombreApellido, service.paciente?.nombreApellido, service.profesional?.nombreApellido].some((value) => normalizeSearch(value).includes(query)));
+  }, [servicios, search, estadoFilter, serviceId, clienteId]);
+  const table = useAdminTable(filtered, `${search}/${estadoFilter}/${serviceId}`, { priority: (service) => statePriority[service.estado] ?? 4, sorters: {
+    tipo: { label: 'Tipo de servicio', value: typeName }, cliente: { label: 'Cliente', value: (service) => service.cliente?.nombreApellido }, profesional: { label: 'Profesional', value: (service) => service.profesional?.nombreApellido }, inicio: { label: 'Fecha de inicio', value: (service) => service.fechaInicio }, hora: { label: 'Horario', value: (service) => service.horaInicio },
+  } });
 
-  /* ================= CRUD ================= */
-  const save = async (data) => {
-    if (editing) {
-      await apiFetch(`/api/servicios/${editing._id}`, {
-        method: "PUT",
-        body: JSON.stringify(data),
-      });
-    } else {
-      await apiFetch("/api/servicios", {
-        method: "POST",
-        body: JSON.stringify(data),
-      });
+  async function save(data) {
+    await apiFetch(editing ? `/api/servicios/${editing._id}` : '/api/servicios', { method: editing ? 'PUT' : 'POST', body: JSON.stringify(data) });
+    setModalOpen(false); await load();
+  }
+  async function changeState(service, state) {
+    if (changing) return;
+    if (state === 'cancelado') {
+      return setCancel({...service.cobertura,servicio:service._id,cliente:service.cliente?.nombreApellido,
+        tipo:typeName(service),estado:service.estado,total:service.cobertura?.total??Math.round(service.importe*100)});
     }
-    setModalOpen(false);
-    load();
-  };
-
-  const cancelar = async (id) => {
-    if (!confirm("¿Cancelar este servicio?")) return;
-    await apiFetch(`/api/servicios/${id}`, { method: "DELETE" });
-    load();
-  };
-  /* ================= HANDLERS TIPOS DE SERVICIO ================= */
-  const handleTipoServicioCreated = (nuevo) => {
-    setTiposServicio((prev) => [...prev, nuevo]);
-  };
-
-  const handleTipoServicioUpdated = (actualizado) => {
-    setTiposServicio((prev) =>
-      prev.map((t) => (t._id === actualizado._id ? actualizado : t)),
-    );
-  };
-
-  const handleTipoServicioDeleted = (id) => {
-    setTiposServicio((prev) =>
-      prev.map((t) => (t._id === id ? { ...t, activo: false } : t)),
-    );
-  };
-
-  /* ================= RENDER ================= */
-  return (
-    <div className="space-y-6 animate-[fadeIn_0.2s_ease-out]">
-      {/* HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-bold text-[#1D4A74]">Servicios</h1>
-        {/* BUSCADOR */}
-        <div className="flex flex-1 flex-col gap-3 sm:flex-row">
-          <input
-            placeholder="Buscar por cliente, profesional o tipo de servicio…"
-            aria-label="Buscar servicios"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full min-h-11 px-4 py-2.5 rounded-xl border border-gray-300 text-[#1D4A74] focus:outline-none focus:ring-2 focus:ring-[#04BF8A] focus:border-[#04BF8A]"
-          />
-          <label className="sr-only" htmlFor="filtro-estado-servicio">Filtrar servicios por estado</label>
-          <select
-            id="filtro-estado-servicio"
-            value={estadoFilter}
-            onChange={(e) => setEstadoFilter(e.target.value)}
-            className="min-h-11 rounded-xl border border-gray-300 bg-white px-3 py-2 text-[#1D4A74] focus:outline-none focus:ring-2 focus:ring-[#04BF8A]"
-          >
-            <option value="todos">Todos los estados</option>
-            <option value="activo">Activo</option>
-            <option value="pausado">Pausado</option>
-            <option value="finalizado">Finalizado</option>
-            <option value="cancelado">Cancelado</option>
-          </select>
-        </div>
-        <button
-          onClick={() => {
-            setEditing(null);
-            setModalOpen(true);
-          }}
-          className="
-            px-5 py-2.5 rounded-xl
-            bg-[#1D4A74] text-white font-medium
-            shadow-md
-            hover:bg-[#163a5c]
-            hover:shadow-lg
-            active:scale-[0.98]
-            transition
-          "
-        >
-          + Nuevo servicio
-        </button>
-      </div>
-
-      {err && <p className="text-red-600">{err}</p>}
-      {loading && <p className="text-gray-500">Cargando servicios…</p>}
-      {!loading && <p className="text-sm text-slate-500">Mostrando {filtered.length} de {servicios.length} servicios</p>}
-      {!loading && servicios.length > 0 && filtered.length === 0 && <p className="rounded-xl border border-slate-200 bg-white p-4 text-slate-600">No hay servicios que coincidan con estos filtros.</p>}
-
-      {/* ================= TABLA DESKTOP ================= */}
-      <div className="hidden md:block bg-white rounded-2xl shadow-lg border border-gray-100 overflow-x-auto">
-        <table className="min-w-[1100px] w-full text-sm">
-          <thead className="bg-[#1D4A74] text-white">
-            <tr>
-              <Th>Servicio</Th>
-              <Th>Cliente</Th>
-              <Th>Profesional</Th>
-              <Th>Días</Th>
-              <Th>Horario</Th>
-              <Th>Período</Th>
-              <Th>Estado</Th>
-              <th className="px-4 py-3 text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((s) => (
-              <tr
-                key={s._id}
-                className="border-t hover:bg-[#1D4A74]/5 transition-colors"
-              >
-                <Td className="font-medium">{s.tipoServicio?.nombre}</Td>
-                <Td>{s.cliente?.nombreApellido}</Td>
-                <Td>{s.profesional?.nombreApellido}</Td>
-                <Td>{formatDias(s.diasSemana)}</Td>
-                <Td>
-                  {s.horaInicio} – {s.horaFin}
-                </Td>
-                <Td>
-                  {formatFecha(s.fechaInicio)}{" "}
-                  {s.fechaFin ? `→ ${formatFecha(s.fechaFin)}` : "→ Indefinido"}
-                </Td>
-                <Td>
-                  <EstadoBadge estado={s.estado} />
-                </Td>
-                <td className="px-4 py-2 text-right">
-                  <div className="inline-flex items-center gap-2">
-                  <ActionMenu
-                    actions={[
-                      {
-                        label: "Editar",
-                        icon: "✏️",
-                        onClick: () => {
-                          setEditing(s);
-                          setModalOpen(true);
-                        },
-                        className:
-                          "bg-blue-100 text-blue-700 hover:bg-blue-200",
-                      },
-                      {
-                        label: "Cancelar",
-                        icon: "⛔",
-                        onClick: () => cancelar(s._id),
-                        className: "bg-red-100 text-red-700 hover:bg-red-200",
-                      },
-                    ]}
-                  />
-                  <DeletePermanentlyButton label="Eliminar definitivamente" recordLabel={`${s.tipoServicio?.nombre || "Servicio"} — ${s.cliente?.nombreApellido || "sin cliente"}`} endpoint={`/api/servicios/${s._id}/permanent`} onDeleted={load} />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* ================= CARDS MOBILE ================= */}
-      <div className="grid gap-4 md:hidden">
-        {filtered.map((s, idx) => (
-          <div
-            key={s._id}
-            className={`
-        rounded-2xl shadow-md
-        p-4 space-y-3
-        transition hover:shadow-lg
-        ${idx % 2 === 0 ? "bg-white" : "bg-[#f9fbfd]"}
-      `}
-          >
-            {/* HEADER */}
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-[#1D4A74] font-semibold text-base">
-                  {s.tipoServicio?.nombre || "Servicio"}
-                </h3>
-              </div>
-              <EstadoBadge estado={s.estado} />
-            </div>
-
-            <hr className="border-gray-200" />
-
-            {/* CLIENTE / PROFESIONAL */}
-            <div className="space-y-1 text-sm text-gray-700">
-              <div>
-                <span className="font-medium text-[#1D4A74]">👤 Cliente:</span>{" "}
-                {s.cliente?.nombreApellido}
-              </div>
-              <div>
-                <span className="font-medium text-[#1D4A74]">
-                  🧑 Profesional:
-                </span>{" "}
-                {s.profesional?.nombreApellido}
-              </div>
-            </div>
-
-            <hr className="border-gray-200" />
-
-            {/* HORARIO */}
-            <div className="flex justify-between text-sm text-gray-600">
-              <div>📅 {formatDias(s.diasSemana)}</div>
-              <div>
-                ⏰ {s.horaInicio} – {s.horaFin}
-              </div>
-            </div>
-
-            <div className="text-xs text-gray-500">
-              🗓 {formatFecha(s.fechaInicio)}
-              {s.fechaFin ? ` → ${formatFecha(s.fechaFin)}` : " → Indefinido"}
-            </div>
-
-            <hr className="border-gray-200" />
-
-            {/* ACCIONES */}
-            <div className="flex gap-2">
-              <button
-                onClick={() => {
-                  setEditing(s);
-                  setModalOpen(true);
-                }}
-                className="
-            flex-1 px-3 py-2 rounded-lg
-            bg-blue-100 text-blue-700 font-medium
-            hover:bg-blue-200
-            active:scale-[0.97]
-            transition
-          "
-              >
-                ✏️ Editar
-              </button>
-
-              <button
-                onClick={() => cancelar(s._id)}
-                className="
-            flex-1 px-3 py-2 rounded-lg
-            bg-red-100 text-red-700 font-medium
-            hover:bg-red-200
-            active:scale-[0.97]
-            transition
-          "
-              >
-                ⛔ Cancelar
-              </button>
-              <DeletePermanentlyButton label="Eliminar definitivamente" recordLabel={`${s.tipoServicio?.nombre || "Servicio"} — ${s.cliente?.nombreApellido || "sin cliente"}`} endpoint={`/api/servicios/${s._id}/permanent`} onDeleted={load} />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ================= MODAL ================= */}
-      {modalOpen && (
-        <ServicioFormModal
-          open={modalOpen}
-          initialData={editing}
-          onClose={() => setModalOpen(false)}
-          onSaved={save}
-          clientes={clientes}
-          profesionales={profesionales}
-          tiposServicio={tiposServicio}
-          onTipoServicioCreated={handleTipoServicioCreated}
-          onTipoServicioUpdated={handleTipoServicioUpdated}
-          onTipoServicioDeleted={handleTipoServicioDeleted}
-        />
-      )}
-    </div>
-  );
-}
-
-/* ================= COMPONENTES AUX ================= */
-
-function Th({ children }) {
-  return (
-    <th className="px-4 py-3 text-left font-semibold tracking-wide">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children, className = "" }) {
-  return (
-    <td className={`px-4 py-2 text-[#1D4A74] ${className}`}>{children}</td>
-  );
-}
-
-function EstadoBadge({ estado }) {
-  const map = {
-    activo: "bg-green-100 text-green-700",
-    pausado: "bg-yellow-100 text-yellow-700",
-    finalizado: "bg-gray-200 text-gray-700",
-    cancelado: "bg-red-100 text-red-700",
-  };
-  return (
-    <span
-      className={`inline-block px-2 py-1 rounded-full text-xs font-medium ${map[estado]}`}
-    >
-      {estado}
-    </span>
-  );
-}
-
-function formatFecha(d) {
-  return new Date(d).toLocaleDateString();
-}
-
-function formatDias(dias = []) {
-  const map = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-  return dias.map((d) => map[d]).join(", ");
+    if (state === 'pausado' && !confirm('¿Pausar este servicio?')) return;
+    setChanging(service._id);
+    try {
+      await apiFetch(`/api/servicios/${service._id}`, { method: 'PUT', body: JSON.stringify({ estado: state }) });
+      await load();
+    } catch (error) { setError(error.message); }
+    finally { setChanging(''); }
+  }
+  const columns = [
+    { key: 'tipo', label: 'Servicio', primary: true, render: (service) => <div><strong>{typeName(service)}</strong><p className="text-xs font-normal text-slate-500">{pesos(service.importe)}</p></div> },
+    { key: 'cliente', label: 'Cliente', render: (service) => <div>{service.cliente?.nombreApellido || 'Sin cliente disponible'}{service.paciente && <p className="text-xs text-slate-500">Paciente: {service.paciente.nombreApellido}</p>}</div> },
+    { key: 'profesional', label: 'Profesional', render: (service) => service.profesional?.nombreApellido || '—' },
+    { key: 'horario', label: 'Días y horario', render: (service) => <div>{days(service.diasSemana)}<p className="text-xs text-slate-500 tabular-nums">{service.horaInicio} – {service.horaFin}</p></div> },
+    { key: 'periodo', label: 'Período', render: service=><span className="whitespace-nowrap">{date(service.fechaInicio)}<br/>{service.fechaFin?date(service.fechaFin):'Indefinido'}{service.fechaInicio?.slice(0,10)>hoyArgentina() && service.estado==='activo' && <b className="block text-xs text-teal-700">Próximo inicio</b>}</span> },
+    { key: 'estado', label: 'Estado', render: (service) => <div className="grid gap-1 justify-items-start"><EstadoBadge estado={service.estado} catalogo={estadosServicio} />{service.cobertura && <EstadoBadge estado={service.cobertura.estado} catalogo={estadosCobertura}/>}</div> },
+    { key: 'acciones', label: 'Acciones', actions: true, render: (service) => <ActionGroup>
+      <Button variant="view" appearance="soft" size="sm" icon={Eye} onClick={() => setDetail(service)}>Ver</Button><Button variant="edit" appearance="soft" size="sm" icon={Pencil} onClick={() => { setEditing(service); setModalOpen(true); }}>Editar</Button>
+      {['activo', 'pausado'].includes(service.estado) && <Button variant={service.estado === 'activo' ? 'warning' : 'success'} appearance="soft" size="sm" icon={service.estado === 'activo' ? PauseCircle : CircleCheck} disabled={Boolean(changing)} busy={changing === service._id} onClick={() => changeState(service, service.estado === 'activo' ? 'pausado' : 'activo')}>{service.estado === 'activo' ? 'Pausar' : 'Reactivar'}</Button>}
+      {['activo','pausado'].includes(service.estado) && <Button variant="danger" appearance="soft" size="sm" icon={Ban} disabled={Boolean(changing)} onClick={() => changeState(service, 'cancelado')}>Cancelar</Button>}
+      <DeletePermanentlyButton recordLabel={`${typeName(service)} · ${service.cliente?.nombreApellido || 'sin cliente'}`} endpoint={`/api/servicios/${service._id}/permanent`} onDeleted={load} />
+    </ActionGroup> },
+  ];
+  return <div className="space-y-4 min-w-0">
+    <PageHeader title="Servicios" description="Programación, asignaciones y estados operativos." icon={CalendarDays} actionLabel="Nuevo servicio" action={() => { setEditing(null); setModalOpen(true); }} />
+    <Metrics items={['todos','activo','pausado','finalizado','cancelado'].map((key,index)=>({
+      label:['Total','Activos','Pausados','Finalizados','Cancelados'][index],value:servicios.filter(s=>!index||s.estado===key).length,
+      variant:key===estadoFilter?'view':'secondary', onClick:()=>{setEstadoFilter(key);setClienteId('');setServiceId('');setSearch('');}
+    }))} />
+    {clienteId && <Button onClick={()=>setClienteId('')}>Mostrar todos los clientes</Button>}
+    <TableToolbar table={table} active={Boolean(search || serviceId || estadoFilter !== 'activo')} onClear={() => { setSearch(''); setServiceId(''); setEstadoFilter('activo');setClienteId(''); }}><SearchInput label="Buscar servicios" value={search} onChange={setSearch} placeholder="Cliente, paciente, profesional o tipo" /><select className="cu-control" aria-label="Filtrar servicios por estado" value={estadoFilter} onChange={(event) => setEstadoFilter(event.target.value)}><option value="todos">Todos los estados</option>{Object.entries(estadosServicio).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</select>{serviceId && <Button appearance="soft" onClick={() => setServiceId('')}>Mostrar todos los servicios</Button>}</TableToolbar>
+    <AdminDataTable table={table} columns={columns} totalCount={servicios.length} loading={loading} error={error} onRetry={load} empty="No hay servicios para los filtros seleccionados." />
+    {cancel && <BalanceModal row={cancel} cancel onClose={()=>setCancel(null)} onRefresh={()=>{setCancel(null);load();}}/>}
+    {detail && <ServiceDetails service={detail} title={typeName(detail)} days={days(detail.diasSemana)} period={period(detail)}
+      edit={()=>{setEditing(detail);setDetail(null);setModalOpen(true);}} close={()=>setDetail(null)}/>}
+    {modalOpen && <ServicioFormModal open={modalOpen} initialData={editing} onClose={() => setModalOpen(false)} onSaved={save} clientes={clientes} profesionales={profesionales} tiposServicio={tiposServicio}
+      onTipoServicioCreated={(newType) => setTiposServicio((previous) => [...previous, newType])} onTipoServicioUpdated={(updated) => setTiposServicio((previous) => previous.map((type) => type._id === updated._id ? updated : type))} onTipoServicioDeleted={(id) => setTiposServicio((previous) => previous.map((type) => type._id === id ? { ...type, activo: false } : type))} />}
+  </div>;
 }

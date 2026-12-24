@@ -1,6 +1,9 @@
+const path = require("path");
+
 const imageTypes = {
   "image/jpeg": {
     extension: ".jpg",
+    aliases: [".jpeg"],
     matches: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff,
   },
   "image/png": {
@@ -13,7 +16,11 @@ const imageTypes = {
   },
 };
 
-module.exports = function validateImage(mimetype, buffer) {
+module.exports = function validateImage(mimetype, originalName, buffer) {
+  if (!Buffer.isBuffer(buffer)) return null;
+  const extension = path.extname(originalName || "").toLowerCase();
   const type = imageTypes[mimetype];
-  return type && type.matches(buffer) ? type.extension : null;
+  if (!type || (extension !== type.extension && !type.aliases?.includes(extension))) return null;
+  if (!type.matches(buffer)) return null;
+  return type.extension;
 };

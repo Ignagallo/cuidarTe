@@ -68,7 +68,7 @@ export default function CambiarPasswordPage() {
           <div className="h-24 w-24 rounded-full bg-white shadow flex items-center justify-center">
             <Image
               src="/nuevologoSinFondo.png"
-              alt="CuidarTE"
+              alt="Cuidarte"
               width={90}
               height={90}
               priority

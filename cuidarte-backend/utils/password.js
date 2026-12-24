@@ -3,7 +3,7 @@ const bcrypt = require("bcryptjs");
 const MIN_PASSWORD_LENGTH = 6;
 
 function validatePassword(password) {
-  return typeof password === "string" && password.length >= MIN_PASSWORD_LENGTH;
+  return typeof password === "string" && password.length >= MIN_PASSWORD_LENGTH && !bcrypt.truncates(password);
 }
 
 async function hashPassword(password) {

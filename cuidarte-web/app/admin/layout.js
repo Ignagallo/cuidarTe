@@ -6,21 +6,28 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { getMe, logout } from "@/lib/api";
+import {sessionHome} from '@/lib/sessionHome.mjs';
 import AdminLoading from "../../components/AdminLoading";
 import AdminAuthContext from "../../components/AdminAuthContext";
 import Modal from "@/components/Modal";
+import MobileAdminNav, { AdminLinks } from '@/components/MobileAdminNav';
+import Button from '@/components/Button';
+import { Menu, X, ArrowRight } from 'lucide-react';
 
-const COLLAPSED_WIDTH = 56; // ancho sidebar colapsado (px)
+const COLLAPSED_WIDTH = 68; // ancho sidebar colapsado (px)
 
 export default function AdminLayout({ children }) {
   const [open, setOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [authError, setAuthError] = useState(false);
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [isSuperadmin, setIsSuperadmin] = useState(false);
-  const [canDeleteRecords, setCanDeleteRecords] = useState(false);
+  const [features, setFeatures] = useState({ honorarios: false });
+  const [currentUser, setCurrentUser] = useState(null);
   const [dirtyForms, setDirtyForms] = useState(() => new Set());
-  const [confirmLanding, setConfirmLanding] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState(null);
   const [adminNotice, setAdminNotice] = useState(null);
 
   const pathname = usePathname();
@@ -40,39 +47,32 @@ export default function AdminLayout({ children }) {
     setAdminNotice({ message, type, id: Date.now() });
   }, []);
 
-  const handleLandingClick = (event) => {
-    if (dirtyForms.size === 0) return;
-    event.preventDefault();
-    setConfirmLanding(true);
+  const handleNavigation = (event, href) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (href === pathname) { setMobileOpen(false); return; }
+    if (dirtyForms.size) {
+      event.preventDefault();
+      setMobileOpen(false);
+      setPendingNavigation({ href });
+    }
   };
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   useEffect(() => {
-    const MIN_DELAY = 800; // ms (ajustable)
-    const start = Date.now();
+    const request = new AbortController();
+    setAuthError(false);
+    getMe({ signal: request.signal }).then((user) => {
+      if (request.signal.aborted) return;
+      if (sessionHome(user)!=='/admin') return router.replace(sessionHome(user));
+      setIsSuperadmin(user.rol === 'superadmin');
+      setFeatures({ honorarios: user.features?.honorarios === true });
+      setCurrentUser(user);
+      setCheckingAuth(false);
+    }).catch((error) => { if (error.name !== 'AbortError') setAuthError(true); });
+    return () => request.abort();
+  }, [router, authAttempt]);
 
-    getMe().then((user) => {
-      setIsSuperadmin(user?.rol === "superadmin");
-      setCanDeleteRecords(user?.rol === "admin" || user?.rol === "superadmin");
-      const elapsed = Date.now() - start;
-      const remaining = Math.max(0, MIN_DELAY - elapsed);
-
-      setTimeout(() => {
-        if (!user) {
-          router.replace("/login");
-          return;
-        }
-
-        if (user.rol !== "admin" && user.rol !== "superadmin") {
-          router.replace("/panel");
-          return;
-        }
-
-        setCheckingAuth(false);
-      }, remaining);
-    });
-  }, [router]);
-
-  const handleLogout = async () => {
+  const performLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
@@ -85,181 +85,43 @@ export default function AdminLayout({ children }) {
     router.replace("/login");
     router.refresh();
   };
+  const handleLogout = () => {
+    if (dirtyForms.size) { setMobileOpen(false); setPendingNavigation({ logout: true }); }
+    else performLogout();
+  };
 
+  if (authError) return <div className="mx-auto my-12 max-w-lg rounded-xl border bg-white p-5 text-slate-800">
+    <p role="alert">No se pudo verificar la sesión.</p>
+    <button type="button" onClick={() => setAuthAttempt((attempt) => attempt + 1)} className="mt-3 rounded-lg bg-[#1D4A74] px-3 py-2 text-white">Reintentar</button>
+  </div>;
   if (checkingAuth) {
     return <AdminLoading />;
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 relative overflow-hidden">
-      {/* ===== SIDEBAR DESKTOP ===== */}
-      <aside
-        style={{ width: open ? 256 : COLLAPSED_WIDTH }}
-        className={`
-          hidden lg:block fixed
-          top-0 left-0 h-screen
-          bg-[#1D4A74] text-white
-          transition-all duration-300 ease-in-out
-          ${open ? "fixed z-50 shadow-2xl" : "absolute z-10"}
-        `}
-      >
-        <div className="h-16 flex items-center justify-center border-b border-white/20">
-          <button
-            onClick={() => setOpen(!open)}
-            className="text-xl hover:text-[#04BF8A]"
-          >
-            ☰
-          </button>
+    <div className="cu-admin min-h-screen relative overflow-hidden">
+      <aside style={{width:open?250:COLLAPSED_WIDTH}}
+        className="hidden lg:flex fixed left-0 inset-y-0 z-30 flex-col bg-[var(--cu-navy)] text-white transition-[width] duration-300 overflow-y-auto overflow-x-hidden p-2.5">
+        <div className="flex items-center gap-3 border-b border-white/15 pb-3">
+          <button className="cu-mobile-option shrink-0" onClick={()=>setOpen(!open)} aria-expanded={open} aria-label={open?'Cerrar barra lateral':'Abrir barra lateral'}><Menu size={21}/></button>
+          {open && <strong className="text-xl">Cuidarte</strong>}
         </div>
-
-        <nav className="mt-4 flex flex-col gap-2 px-2">
-          <NavItem
-            href="/admin"
-            icon="📅"
-            label="Agenda"
-            open={open}
-            active={pathname === "/admin"}
-          />
-          <NavItem
-            href="/admin/clientes"
-            icon="👥"
-            label="Clientes"
-            open={open}
-            active={pathname.startsWith("/admin/clientes")}
-          />
-          <NavItem
-            href="/admin/profesionales"
-            icon="💼"
-            label="Profesionales"
-            open={open}
-            active={pathname.startsWith("/admin/profesionales")}
-          />
-          <NavItem
-            href="/admin/servicios"
-            icon="🛠"
-            label="Servicios"
-            open={open}
-            active={pathname.startsWith("/admin/servicios")}
-          />
-          <NavItem
-            href="/admin/coberturas"
-            icon="🛡"
-            label="Coberturas"
-            open={open}
-            active={pathname.startsWith("/admin/coberturas")}
-          />
-          <NavItem
-            href="/admin/usuarios"
-            icon="🧑‍💻"
-            label="Usuarios"
-            open={open}
-            active={pathname.startsWith("/admin/usuarios")}
-          />
-          <button onClick={handleLogout} disabled={loggingOut} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-[#04BF8A]/80 text-left">
-            <span className="text-lg">↪️</span>
-            {open && <span className="text-sm whitespace-nowrap">Cerrar sesión</span>}
-          </button>
-        </nav>
+        <AdminLinks collapsed={!open} pathname={pathname} user={currentUser} isSuperadmin={isSuperadmin} onNavigate={handleNavigation} onLogout={handleLogout} loggingOut={loggingOut}/>
       </aside>
-
-      {/* ===== OVERLAY DESKTOP ===== */}
-      {open && (
-        <div
-          onClick={() => setOpen(false)}
-          className="hidden lg:block fixed inset-0 bg-black/40 z-40"
-        />
-      )}
-
-      {/* ===== BOTÓN FLOTANTE MOBILE / TABLET ===== */}
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="
-            fixed z-50
-            flex items-center justify-center
-            w-14 h-14 rounded-full
-            bg-[#1D4A74] text-white
-            shadow-2xl
-            hover:scale-105 active:scale-95
-            transition
-            lg:hidden
-            bottom-6 right-6
-          "
-        aria-label="Abrir menú"
-      >
-        ☰
-      </button>
-
-      {/* ===== SIDEBAR CIRCULAR MOBILE ===== */}
-      <div
-        className={`
-          fixed inset-0 z-40
-          bg-[#1D4A74]
-          transition-[clip-path] duration-500 ease-in-out
-          lg:hidden
-          ${mobileOpen ? "pointer-events-auto" : "pointer-events-none"}
-        `}
-        style={{
-          clipPath: mobileOpen
-            ? "circle(150% at 100% 100%)"
-            : "circle(0% at 100% 100%)",
-        }}
-      >
-        <nav className="h-full flex flex-col justify-center items-center gap-6 text-white text-2xl">
-          <MobileNavItem
-            href="/admin"
-            label="Agenda"
-            onClick={() => setMobileOpen(false)}
-          />
-          <MobileNavItem
-            href="/admin/clientes"
-            label="Clientes"
-            onClick={() => setMobileOpen(false)}
-          />
-          <MobileNavItem
-            href="/admin/profesionales"
-            label="Profesionales"
-            onClick={() => setMobileOpen(false)}
-          />
-          <MobileNavItem
-            href="/admin/servicios"
-            label="Servicios"
-            onClick={() => setMobileOpen(false)}
-          />
-          <MobileNavItem
-            href="/admin/coberturas"
-            label="Coberturas"
-            onClick={() => setMobileOpen(false)}
-          />
-          <MobileNavItem
-            href="/admin/usuarios"
-            label="Usuarios"
-            onClick={() => setMobileOpen(false)}
-          />
-
-          <button onClick={handleLogout} disabled={loggingOut} className="font-semibold hover:text-[#04BF8A] transition">
-            Cerrar sesión
-          </button>
-
-          <button
-            onClick={() => setMobileOpen(false)}
-            className="mt-10 text-sm opacity-80"
-          >
-            Cerrar
-          </button>
-        </nav>
-      </div>
+      <MobileAdminNav open={mobileOpen} onOpen={() => setMobileOpen(true)} onClose={() => setMobileOpen(false)} pathname={pathname} user={currentUser} isSuperadmin={isSuperadmin} onNavigate={handleNavigation} onLogout={handleLogout} loggingOut={loggingOut} />
 
       {/* ===== CONTENIDO ===== */}
       <main
+        inert={mobileOpen || undefined}
         className={`
-        p-4 sm:p-6 transition-all
-        ${open ? "lg:ml-[256px]" : "lg:ml-[56px]"}
+        p-4 pb-24 sm:p-6 sm:pb-24 lg:pb-6 transition-all
+        ${open ? "lg:ml-[250px]" : "lg:ml-[68px]"}
       `}
       >
-        <header className="mb-5 flex min-h-14 items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
+        <header className="lg:hidden mb-5 flex min-h-14 items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2 shadow-sm">
           <Link
             href="/"
-            onClick={handleLandingClick}
+            onClick={(event) => handleNavigation(event, '/')}
             aria-label="Volver a la página principal de Cuidarte"
             className="inline-flex min-h-11 items-center rounded-lg px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]"
           >
@@ -271,55 +133,26 @@ export default function AdminLayout({ children }) {
           <div role={adminNotice.type === "error" ? "alert" : "status"} className={`mb-4 rounded-xl border px-4 py-3 text-sm ${adminNotice.type === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
             <div className="flex items-center justify-between gap-3">
               <span>{adminNotice.message}</span>
-              <button type="button" onClick={() => setAdminNotice(null)} aria-label="Cerrar aviso" className="rounded px-2 py-1 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">×</button>
+              <button type="button" onClick={() => setAdminNotice(null)} aria-label="Cerrar aviso" className="rounded p-2 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]"><X size={18} aria-hidden="true" /></button>
             </div>
           </div>
         )}
-        <AdminAuthContext.Provider value={{ isSuperadmin, canDeleteRecords, registerUnsavedForm, notify }}>
+        <AdminAuthContext.Provider value={{ isSuperadmin, features, currentUser, registerUnsavedForm, notify }}>
           {children}
         </AdminAuthContext.Provider>
       </main>
 
-      {confirmLanding && (
-        <Modal title="¿Volver a la página principal?" onClose={() => setConfirmLanding(false)} size="max-w-md">
+      {pendingNavigation && (
+        <Modal title={pendingNavigation.logout ? '¿Cerrar sesión?' : '¿Salir de esta sección?'} onClose={() => setPendingNavigation(null)} size="max-w-md">
           <div className="space-y-4">
-            <p className="text-sm leading-6 text-slate-600">Hay cambios sin guardar en el formulario abierto. Si salís del panel, se perderán. Tu sesión seguirá activa.</p>
+            <p className="text-sm leading-6 text-slate-600">Hay cambios sin guardar en el formulario abierto. Si continuás, esos cambios se perderán.</p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" onClick={() => setConfirmLanding(false)} className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Seguir en el panel</button>
-              <button type="button" onClick={() => { setConfirmLanding(false); router.push("/"); }} className="min-h-11 rounded-xl bg-[#1D4A74] px-4 py-2 font-medium text-white hover:bg-[#163a5c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Salir a la página principal</button>
+              <Button onClick={() => setPendingNavigation(null)}>Seguir editando</Button>
+              <Button variant="warning" icon={ArrowRight} onClick={() => { const target = pendingNavigation; setPendingNavigation(null); if (target.logout) performLogout(); else router.push(target.href); }}>Continuar</Button>
             </div>
           </div>
         </Modal>
       )}
     </div>
-  );
-}
-
-/* ===== ITEMS ===== */
-
-function NavItem({ href, icon, label, open, active }) {
-  return (
-    <Link
-      href={href}
-      className={`
-        flex items-center gap-3 px-3 py-2 rounded-lg
-        ${active ? "bg-[#04BF8A]" : "hover:bg-[#04BF8A]/80"}
-      `}
-    >
-      <span className="text-lg">{icon}</span>
-      {open && <span className="text-sm whitespace-nowrap">{label}</span>}
-    </Link>
-  );
-}
-
-function MobileNavItem({ href, label, onClick }) {
-  return (
-    <Link
-      href={href}
-      onClick={onClick}
-      className="font-semibold hover:text-[#04BF8A] transition"
-    >
-      {label}
-    </Link>
   );
 }

@@ -61,7 +61,7 @@ export default function PanelAgenda() {
         <div className="hidden sm:flex items-center justify-center h-25 w-25 rounded-full bg-white shadow">
           <Image
             src="/nuevologoSinFondo.png"
-            alt="CuidarTE"
+            alt="Cuidarte"
             width={80}
             height={80}
           />

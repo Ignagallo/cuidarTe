@@ -4,9 +4,12 @@
   "description": "API CuidarTE",
   "main": "index.js",
   "type": "commonjs",
+  "engines": { "node": ">=20.19.0" },
   "scripts": {
-    "test": "node --test",
-    "dev": "nodemon index.js",
+    "test": "node scripts/run-tests.js",
+    "dev": "nodemon --ignore .local-dev/ --ignore uploads/ --ignore privados/ index.js --development",
+    "dev:mongo": "node scripts/dev-mongo.js",
+    "dev:seed": "node scripts/seed-development.js",
     "start": "node index.js"
   },
   "keywords": [],
@@ -19,10 +22,14 @@
     "dotenv": "^17.2.2",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.18.2",
-    "multer": "^2.0.2"
+    "mongoose": "9.13.4",
+    "multer": "^2.0.2",
+    "pdf-lib": "1.17.1",
+    "sharp": "0.35.6",
+    "write-excel-file": "4.1.1"
   },
   "devDependencies": {
+    "fflate": "0.8.4",
     "nodemon": "^3.1.10"
   }
 }

@@ -1,11 +1,13 @@
+const {requireEditable,paidCents}=require('./saldo');
+const {centavos}=require('./finanzas');
+
 module.exports = function recalcularCobertura(cobertura) {
-  const totalPagado = cobertura.pagos
-    .filter((p) => !p.anulado)
-    .reduce((sum, p) => sum + (Number(p.monto) || 0), 0);
+  requireEditable(cobertura);
+  const totalCentavos=paidCents(cobertura);
+  const contratado=centavos(cobertura.totalServicio,{zero:true});
+  cobertura.totalPagado = totalCentavos / 100;
 
-  cobertura.totalPagado = totalPagado;
-
-  if (totalPagado <= 0) cobertura.estado = "impago";
-  else if (totalPagado < cobertura.totalServicio) cobertura.estado = "parcial";
+  if (totalCentavos <= 0) cobertura.estado = "impago";
+  else if (totalCentavos < contratado) cobertura.estado = "parcial";
   else cobertura.estado = "pago";
 };

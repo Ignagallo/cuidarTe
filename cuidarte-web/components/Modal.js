@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
+import { X } from 'lucide-react';
+import Button from './Button';
 
-export default function Modal({ title, children, onClose, size = 'max-w-lg', bodyClassName = 'px-6 py-5', closeOnEscape = true, showCloseButton = true, zIndexClass = 'z-50' }) {
+export default function Modal({ title, children, onClose, size = 'max-w-lg', bodyClassName = 'px-6 py-5', closeOnEscape = true, showCloseButton = true, zIndexClass = 'z-50', side = false }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -14,6 +16,8 @@ export default function Modal({ title, children, onClose, size = 'max-w-lg', bod
 
   useEffect(() => {
     const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     (closeRef.current || dialogRef.current?.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'))?.focus();
 
     const handleKeyDown = (event) => {
@@ -26,9 +30,9 @@ export default function Modal({ title, children, onClose, size = 'max-w-lg', bod
       }
       if (event.key !== 'Tab') return;
 
-      const focusable = dialogRef.current?.querySelectorAll(
+      const focusable = [...(dialogRef.current?.querySelectorAll(
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-      );
+      ) || [])].filter((element) => element.getClientRects().length);
       if (!focusable?.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
@@ -44,21 +48,22 @@ export default function Modal({ title, children, onClose, size = 'max-w-lg', bod
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus?.();
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.({ preventScroll: true });
     };
-  }, [closeOnEscape]);
+  }, [closeOnEscape, side]);
 
   return (
-    <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center overflow-y-auto bg-black/50 p-3 backdrop-blur-sm sm:p-6`}>
+    <div className={`fixed inset-0 ${zIndexClass} flex bg-black/50 ${side ? 'justify-end' : 'items-center justify-center overflow-y-auto p-3 backdrop-blur-sm sm:p-6'}`} onClick={side ? (event) => { if (event.target === event.currentTarget) onClose(); } : undefined}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         className={`
-          my-auto flex max-h-[min(90dvh,56rem)] w-full flex-col
-          bg-white
-          rounded-2xl
+          flex w-full flex-col
+          bg-white text-slate-800
+          ${side ? 'h-dvh rounded-none sm:rounded-l-2xl' : 'my-auto max-h-[min(90dvh,56rem)] rounded-2xl'}
           shadow-[0_25px_60px_-15px_rgba(0,0,0,0.35)]
           border border-gray-200
           motion-safe:animate-[fadeIn_0.25s_ease-out]
@@ -66,26 +71,19 @@ export default function Modal({ title, children, onClose, size = 'max-w-lg', bod
         `}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b">
-          <h2 id={titleId} className="text-lg font-semibold text-[#1D4A74]">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <h2 id={titleId} className="text-lg font-semibold text-[var(--cu-brand)]">
             {title}
           </h2>
-          {showCloseButton && <button
+          {showCloseButton && <Button
             ref={closeRef}
-            type="button"
             onClick={onClose}
             aria-label="Cerrar diálogo"
-            className="
-              h-9 w-9 rounded-full
-              flex items-center justify-center
-              text-gray-500
-              hover:bg-gray-100
-              hover:text-black
-              transition
-            "
-          >
-            ✕
-          </button>}
+            title="Cerrar diálogo"
+            icon={X}
+            size="icon"
+            appearance="soft"
+          />}
         </div>
 
         {/* Content */}

@@ -1,7 +1,9 @@
 'use client';
 
-import { useContext, useEffect, useId, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import AdminAuthContext from '@/components/AdminAuthContext';
+import { apiFetch } from '@/lib/api';
+import Button from './Button';
 
 const ROLES = [
   { value: 'superadmin', label: 'Superadministrador' },
@@ -66,7 +68,11 @@ export default function UsuarioForm({ initialData, onSubmit, onCancel }) {
     rol: 'cliente',
     activo: true,
   });
+  const [profiles, setProfiles] = useState([]);
+  const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     registerUnsavedForm(formId, dirty);
@@ -82,40 +88,44 @@ export default function UsuarioForm({ initialData, onSubmit, onCancel }) {
         rol: initialData.rol || 'cliente',
         activo: initialData.activo ?? true,
       });
-    }
+    } else setForm({ nombre:'', email:'', password:'', rol:'cliente', activo:true });
     setDirty(false);
   }, [initialData]);
 
+  const profilePath = { cliente: 'clientes', profesional: 'profesionales' }[form.rol];
+  useEffect(() => {
+    let current = true;
+    setProfiles([]);
+    if (profilePath) apiFetch('/api/' + profilePath).then(rows => { if (current) setProfiles(rows); })
+      .catch(() => { if (current) setError('No se pudieron cargar los perfiles.'); });
+    return () => { current = false; };
+  }, [profilePath]);
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setForm({ ...form, [name]: type === 'checkbox' ? checked : value });
+    setForm({ ...form, ...(name === 'rol' && { perfil: '' }), [name]: type === 'checkbox' ? checked : value });
     setDirty(true);
   };
 
   const requestCancel = () => {
+    if (savingRef.current) return;
     if (dirty && !window.confirm('Hay cambios sin guardar. ¿Querés cerrar el formulario?')) return;
     onCancel();
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    onSubmit(form);
+    if (savingRef.current) return;
+    savingRef.current = true; setSaving(true);
+    try { await onSubmit(form); }
+    catch (error) { setError(error.message); }
+    finally { savingRef.current = false; setSaving(false); }
   };
 
-  const inputBase = `
-    w-full px-4 py-2.5 rounded-xl
-    border border-gray-300
-    bg-white
-    text-gray-800
-    transition
-    focus:outline-none
-    focus:ring-2 focus:ring-[#04BF8A]
-    focus:border-[#04BF8A]
-    hover:border-gray-400
-  `;
+  const inputBase = 'cu-control w-full';
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form autoComplete="off" onSubmit={submit} className="space-y-5">
       <div key={form.rol} className="animate-[fadeIn_0.2s_ease-out]">
         <RoleHint rol={form.rol} />
       </div>
@@ -130,10 +140,11 @@ export default function UsuarioForm({ initialData, onSubmit, onCancel }) {
         />
       </Field>
 
-      <Field label="Email">
+      <label className="block text-sm"><input type="checkbox" name="conservarNombre" checked={!!form.conservarNombre} onChange={handleChange} /> Conservar mayúsculas como las ingresé</label>
+      <Field label="Correo de acceso">
         <input
           type="email"
-          name="email"
+          name="email" autoComplete="off" readOnly={!!initialData && !isSuperadmin}
           value={form.email}
           onChange={handleChange}
           className={inputBase}
@@ -146,11 +157,11 @@ export default function UsuarioForm({ initialData, onSubmit, onCancel }) {
         <Field label="Contraseña inicial">
           <input
             type="password"
-            name="password"
+            name="password" autoComplete="new-password" minLength={6}
             value={form.password}
             onChange={handleChange}
             className={inputBase}
-            placeholder="••••••••"
+            placeholder="Ingresá una contraseña temporal"
             required
           />
         </Field>
@@ -177,52 +188,20 @@ export default function UsuarioForm({ initialData, onSubmit, onCancel }) {
         </select>
       </Field>
 
-      {initialData && (
-        <label className="flex items-center gap-3 text-sm text-gray-700 pt-2">
-          <input
-            type="checkbox"
-            name="activo"
-            checked={form.activo}
-            onChange={handleChange}
-            className="h-4 w-4 accent-[#04BF8A]"
-          />
-          Usuario activo
-        </label>
-      )}
+      {profilePath && (initialData?.[form.rol + 'Ref'] ? <p>Perfil vinculado</p> :
+        <Field label="Vincular perfil existente">
+          <select className={inputBase} name="perfil" value={form.perfil || ''} onChange={handleChange}>
+            <option value="">Vincular más adelante</option>
+            {profiles.map(p => <option key={p._id} value={p._id}>{p.nombreApellido}</option>)}
+          </select>
+        </Field>)}
+      {error && <p role="alert" className="text-red-700">{error}</p>}
 
       {/* Actions */}
       <div className="flex justify-end gap-3 pt-6 border-t">
-        <button
-          type="button"
-          onClick={requestCancel}
-          className="
-            px-5 py-2.5 rounded-xl
-            border border-gray-300
-            text-gray-700
-            hover:bg-gray-100
-            transition
-          "
-        >
-          Cancelar
-        </button>
-
-        <button
-          type="submit"
-          className="
-            px-5 py-2.5 rounded-xl
-            bg-[#1D4A74]
-            text-white font-medium
-            shadow-md
-            hover:bg-[#163a5c]
-            hover:shadow-lg
-            active:scale-[0.98]
-            transition
-          "
-        >
-          Guardar usuario
-        </button>
+        <Button onClick={requestCancel} disabled={saving}>Cancelar</Button>
+        <Button type="submit" variant="success" busy={saving}>Guardar usuario</Button>
       </div>
     </form>
   );
 }
-

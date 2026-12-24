@@ -4,6 +4,8 @@ const Servicio = require("../models/Servicio");
 const Cobertura = require("../models/Cobertura");
 const Cliente = require("../models/Cliente");
 const Profesional = require("../models/Profesional");
+const TipoServicio = require('../models/TipoServicio');
+const { stubTransaction, query } = require('../test-support/transaction');
 const serviciosRouter = require("../routes/servicios");
 
 function getHandler(method, path) {
@@ -11,7 +13,8 @@ function getHandler(method, path) {
     layer.route?.path === path && layer.route.methods[method.toLowerCase()],
   );
   assert.ok(route, `${method} ${path} route should exist`);
-  return route.route.stack.at(-1).handle;
+  const handler = route.route.stack.at(-1).handle;
+  return (req, res) => handler({ ...req, user: { ...req.user, rol: 'admin', _id: '5089fdb4f1c9a5516a000001' } }, res);
 }
 
 function responseRecorder() {
@@ -30,11 +33,15 @@ function responseRecorder() {
 }
 
 async function withStubs(stubs, callback) {
+  stubTransaction(test.mock);
+  for (const model of [Cliente, Profesional, TipoServicio]) test.mock.method(model, 'exists', () => query(() => true));
   const originals = Object.entries(stubs).map(([objectName, methods]) => {
     const target = { Servicio, Cobertura, Cliente, Profesional }[objectName];
     return Object.entries(methods).map(([name, implementation]) => {
       const original = target[name];
-      target[name] = implementation;
+      if (name === 'findById' || name === 'findOne') target[name] = (...args) => query(() => implementation(...args));
+      else if (name === 'create') target[name] = async (items) => [await implementation(items[0])];
+      else target[name] = implementation;
       return () => { target[name] = original; };
     });
   }).flat();
@@ -43,6 +50,7 @@ async function withStubs(stubs, callback) {
     await callback();
   } finally {
     originals.reverse().forEach((restore) => restore());
+    test.mock.restoreAll();
   }
 }
 
@@ -61,7 +69,7 @@ test("creating a $200,000 service creates its linked coverage at the same amount
   }, async () => {
     const response = responseRecorder();
     await getHandler("POST", "/")({
-      body: { cliente: "client-1", profesional: "professional-1", importe: 200000 },
+      body: { fechaInicio:'2035-01-02', horaInicio:'09:00', horaFin:'10:00', diasSemana:[1], tipoServicio:'5089fdb4f1c9a5516a000004', cliente: '5089fdb4f1c9a5516a000002', profesional: '5089fdb4f1c9a5516a000003', importe: 200000 },
       user: { _id: "admin-1" },
     }, response);
 
@@ -100,7 +108,7 @@ test("changing a service from $200,000 to $300,000 updates only its linked cover
     const response = responseRecorder();
     await getHandler("PUT", "/:id")({
       params: { id: "service-1" },
-      body: { importe: 300000, tipoServicio: "caregiver-type" },
+      body: { importe: 300000, tipoServicio: '5089fdb4f1c9a5516a000004' },
     }, response);
 
     assert.equal(response.statusCode, 200);
@@ -185,7 +193,7 @@ test("increasing a partially paid service preserves payment history and recalcul
   assert.deepEqual(coverage.pagos, payments);
 });
 
-test("reconciles a stale linked coverage during a non-price service edit", async () => {
+test("preserves a historical amount discrepancy during a non-price service edit", async () => {
   const currentService = { _id: "service-4", importe: 300000 };
   const coverage = {
     servicio: "service-4",
@@ -211,7 +219,7 @@ test("reconciles a stale linked coverage during a non-price service edit", async
     assert.equal(response.statusCode, 200);
   });
 
-  assert.equal(coverage.totalServicio, 300000);
+  assert.equal(coverage.totalServicio, 200000);
   assert.equal(coverage.totalPagado, 50000);
   assert.equal(coverage.estado, "parcial");
 });

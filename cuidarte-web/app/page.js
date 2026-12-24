@@ -1,241 +1,77 @@
-// cuidarte-web/app/page.js
-"use client";
-import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { MotionConfig, motion, useAnimation, useReducedMotion } from "framer-motion";
-import Servicios from "../components/Servicios";
-import WhyCuidarte from "../components/WhyCuidarte";
-import ProfesionalesGrid from "../components/ProfesionalesGrid";
-import ContactSection from "../components/ContactSection";
-import TestimonialsSection from "../components/TestimonialsSection";
-import AnimatedFooter from "../components/AnimatedFooter";
-import Link from "next/link";
+import Image from 'next/image';
+import {ArrowDown, MessagesSquare, CalendarCheck, HeartHandshake} from 'lucide-react';
+import PublicNavigation from '@/components/PublicNavigation';
+import Servicios from '@/components/Servicios';
+import WhyCuidarte from '@/components/WhyCuidarte';
+import ProfesionalesGrid from '@/components/ProfesionalesGrid';
+import TestimonialsSection from '@/components/TestimonialsSection';
+import ContactSection,{WhatsApp} from '@/components/ContactSection';
+import AnimatedFooter from '@/components/AnimatedFooter';
+import {testimonials, questions} from '@/lib/landing.mjs';
+import './landing.css';
 
-const NAV_LINKS = [
-  ["Servicios", "#servicios"],
-  ["Profesionales", "#profesionales"],
-  ["Por qué Cuidarte", "#whyCuidarte"],
-  ["Contacto", "#contacto"],
-  ["Testimonios", "#testimonios"],
+const title='Cuidarte | Atención y cuidado a domicilio';
+const description='Consultá por cuidadores, enfermería, kinesiología y otros servicios a domicilio. Coordiná la atención para vos o para un familiar con Cuidarte.';
+export const metadata={title,description,openGraph:{type:'website',siteName:'Cuidarte',title,description,locale:'es_AR'}};
+
+const steps=[
+  [MessagesSquare,'Contactanos','Escribinos por WhatsApp o por correo. Podés consultar para vos o para un familiar.'],
+  [CalendarCheck,'Contanos tu rutina','Conversamos sobre qué ayuda hace falta, qué días y en qué horarios.'],
+  [HeartHandshake,'Coordinamos la atención','Revisamos la disponibilidad y acordamos con vos las visitas del profesional.']
 ];
 
-export default function Page() {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState(null);
-  const prefersReducedMotion = useReducedMotion();
-  const heroControls = useAnimation();
-  const heroImageControls = useAnimation();
-  const ambientControls = useAnimation();
-  const menuButtonRef = useRef(null);
-  const headerRef = useRef(null);
-  const mobileNavRef = useRef(null);
+function Hero() {
+  return <section className="home-hero" id="inicio" aria-labelledby="home-title">
+    <div className="home-portrait">
+      <Image src="/cuidado2.jpg" alt="Una cuidadora acompaña a una mujer mayor en su casa" fill priority sizes="(max-width: 760px) 100vw, 58vw" />
+    </div>
+    <svg className="home-arc" viewBox="0 0 300 600" preserveAspectRatio="none" aria-hidden="true">
+      <path pathLength="1" d="M286 -10C-30 134 -83 461 190 625"/>
+    </svg>
+    <div className="home-wrap">
+      <div className="home-copy">
+        <p className="home-label">Servicio integral de salud</p>
+        <h1 id="home-title">Atención y cuidado<br/><em>en tu casa.</em></h1>
+        <p>Si necesitás ayuda para vos o para alguien de tu familia, te acompañamos a elegir y coordinar el cuidado a domicilio.</p>
+        <div className="home-actions"><WhatsApp/><a className="home-text" href="#servicios">Ver servicios <ArrowDown size={18}/></a></div>
+      </div>
+    </div>
+    <svg className="home-thread" viewBox="0 0 440 100" fill="none" aria-hidden="true">
+      <path pathLength="1" d="M3 79 C 93 70 151 37 198 55 C 217 62 231 80 239 82 C 289 42 282 14 262 17 C 242 19 236 42 236 42 C 230 18 202 21 206 42 C 213 77 302 92 434 39"/>
+    </svg>
+  </section>;
+}
 
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    mobileNavRef.current?.querySelector("a")?.focus();
-    const closeOnEscape = (event) => {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-        menuButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [menuOpen]);
+function How() {
+  return <section id="como-funciona" className="home-section home-how" aria-labelledby="how-title">
+    <div className="home-wrap" data-enter>
+      <p className="home-label">El primer paso</p><h2 id="how-title">Cómo funciona Cuidarte</h2>
+      <ol>{steps.map(([Icon,title,copy],i)=><li key={title} style={{'--order':i}}>
+        <span><Icon size={32} strokeWidth={1.6}/><small>0{i+1}</small></span>
+        <h3>{title}</h3><p>{copy}</p>
+      </li>)}</ol>
+      <a className="home-cta" href="#contacto">Consultar al equipo <ArrowDown size={18}/></a>
+    </div>
+  </section>;
+}
 
-  useEffect(() => {
-    const sections = NAV_LINKS
-      .map(([, href]) => document.getElementById(href.slice(1)))
-      .filter(Boolean);
-    if (!sections.length) return undefined;
+function Questions() {
+  return <section id="preguntas" className="home-section home-faq" aria-labelledby="faq-title">
+    <div className="home-wrap" data-enter>
+      <div><p className="home-label">Antes de empezar</p><h2 id="faq-title">Preguntas frecuentes</h2></div>
+      <div>{questions.map(([question,answer])=><details key={question} name="consulta">
+        <summary>{question}<span aria-hidden="true"/></summary><p>{answer}</p>
+      </details>)}</div>
+    </div>
+  </section>;
+}
 
-    let frame = 0;
-    const updateActiveSection = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const atPageEnd =
-          window.scrollY + window.innerHeight >=
-          document.documentElement.scrollHeight - 2;
-        if (atPageEnd) {
-          setActiveSection(sections[sections.length - 1].id);
-          return;
-        }
-
-        const activationLine = (headerRef.current?.getBoundingClientRect().bottom || 0) + 24;
-        const current = sections.find((section) => {
-          const rect = section.getBoundingClientRect();
-          return rect.top <= activationLine && rect.bottom > activationLine;
-        });
-        const previous = sections
-          .filter((section) => section.getBoundingClientRect().top <= activationLine)
-          .at(-1);
-        setActiveSection((current || previous)?.id || null);
-      });
-    };
-
-    const observer = typeof IntersectionObserver === "undefined"
-      ? null
-      : new IntersectionObserver(updateActiveSection, {
-          rootMargin: "-80px 0px -60% 0px",
-          threshold: 0,
-        });
-    sections.forEach((section) => observer?.observe(section));
-    window.addEventListener("scroll", updateActiveSection, { passive: true });
-    window.addEventListener("resize", updateActiveSection);
-    updateActiveSection();
-
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("scroll", updateActiveSection);
-      window.removeEventListener("resize", updateActiveSection);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (prefersReducedMotion) {
-      heroControls.set("visible");
-      heroImageControls.set("visible");
-      ambientControls.set("rest");
-    } else {
-      heroControls.set("hidden");
-      heroImageControls.set("hidden");
-      const frame = requestAnimationFrame(() => {
-        heroControls.start("visible");
-        heroImageControls.start("visible");
-        ambientControls.start("float");
-      });
-      return () => {
-        cancelAnimationFrame(frame);
-        heroControls.stop();
-        heroImageControls.stop();
-        ambientControls.stop();
-      };
-    }
-
-    return () => {
-      heroControls.stop();
-      heroImageControls.stop();
-      ambientControls.stop();
-    };
-  }, [ambientControls, heroControls, heroImageControls, prefersReducedMotion]);
-
-  return (
-    <MotionConfig reducedMotion="user">
-    <main className="min-h-screen scroll-smooth bg-[#F8FAF9] text-[#1D4A74]">
-      <header ref={headerRef} className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-          <Link href="/" aria-label="Cuidarte, inicio" className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">
-            <Image src="/nuevologoSinFondo.png" alt="Cuidarte" width={240} height={72} priority className="h-12 w-auto object-contain sm:h-14" />
-          </Link>
-
-          <nav aria-label="Navegación principal" className="hidden items-center gap-4 lg:flex">
-            {NAV_LINKS.map(([label, href]) => {
-              const active = activeSection === href.slice(1);
-              return <a key={href} href={href} aria-current={active ? "location" : undefined} className={`rounded-md border-b-2 px-1 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A] ${active ? "border-[#04BF8A] text-[#1D4A74]" : "border-transparent text-slate-700 hover:border-emerald-300 hover:text-emerald-700"}`}>{label}</a>;
-            })}
-            <Link href="/login" className="rounded-xl bg-[#1D4A74] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#163a5c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A] focus-visible:ring-offset-2">Iniciar sesión</Link>
-          </nav>
-
-          <button ref={menuButtonRef} type="button" className="grid h-11 w-11 place-items-center rounded-xl border border-slate-300 text-[#1D4A74] transition-colors hover:bg-slate-50 active:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A] lg:hidden" aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen((open) => !open)}>
-            <span aria-hidden="true" className="text-xl">{menuOpen ? "×" : "☰"}</span>
-          </button>
-        </div>
-        {menuOpen && (
-          <nav ref={mobileNavRef} id="mobile-navigation" aria-label="Navegación móvil" className="border-t border-slate-200 bg-white px-4 py-3 lg:hidden">
-            <ul className="mx-auto grid max-w-7xl gap-1 sm:grid-cols-2">
-              {NAV_LINKS.map(([label, href]) => {
-                const active = activeSection === href.slice(1);
-                return <li key={href}><a href={href} aria-current={active ? "location" : undefined} onClick={() => setMenuOpen(false)} className={`block rounded-lg border-l-4 px-3 py-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A] ${active ? "border-[#04BF8A] bg-emerald-50 text-[#1D4A74]" : "border-transparent text-slate-700 hover:bg-slate-50"}`}>{label}{active && <span className="sr-only">, sección actual</span>}</a></li>;
-              })}
-              <li className="sm:col-span-2"><Link href="/login" onClick={() => setMenuOpen(false)} className="mt-2 block rounded-xl bg-[#1D4A74] px-4 py-3 text-center font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Iniciar sesión</Link></li>
-            </ul>
-          </nav>
-        )}
-      </header>
-
-      <section className="overflow-hidden bg-white">
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1fr_0.95fr] lg:gap-16 lg:px-8 lg:py-20">
-          <motion.div
-            className="max-w-2xl"
-            initial={false}
-            animate={heroControls}
-            variants={{
-              hidden: {},
-              visible: { transition: { staggerChildren: prefersReducedMotion ? 0 : 0.12 } },
-            }}
-          >
-            <motion.p
-              variants={{ hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0 } }}
-              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-              className="text-sm font-semibold uppercase tracking-[0.16em] text-emerald-700"
-            >
-              Cuidado cercano, en casa
-            </motion.p>
-            <motion.h1
-              variants={{ hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0 } }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="mt-4 text-4xl font-semibold leading-[1.08] tracking-tight text-[#1D4A74] sm:text-5xl lg:text-6xl"
-            >Atención integral en la comodidad de tu hogar.</motion.h1>
-            <motion.p
-              variants={{ hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0 } }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="mt-5 max-w-xl text-base leading-7 text-slate-600 sm:text-lg sm:leading-8"
-            >Cuidarte conecta pacientes con terapeutas, cuidadores y profesionales de la salud para una atención personalizada a domicilio.</motion.p>
-            <motion.div
-              variants={{ hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0 } }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="mt-8 flex flex-col gap-3 min-[420px]:flex-row"
-            >
-              <a href="#servicios" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#04BF8A] px-5 py-3 font-semibold text-[#103d38] transition-[transform,background-color,box-shadow] duration-200 motion-safe:hover:-translate-y-0.5 hover:bg-[#00A884] hover:shadow-md active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4A74] focus-visible:ring-offset-2">Conocer servicios</a>
-              <a href="https://wa.link/v2l67z" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#1D4A74]/25 px-5 py-3 font-semibold text-[#1D4A74] transition-[transform,background-color,box-shadow] duration-200 motion-safe:hover:-translate-y-0.5 hover:bg-[#1D4A74]/5 hover:shadow-sm active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#04BF8A]">Hablar con un asesor</a>
-            </motion.div>
-            <motion.p
-              variants={{ hidden: { opacity: 0 }, visible: { opacity: 1 } }}
-              transition={{ duration: 0.4 }}
-              className="mt-4 text-sm text-slate-500"
-            >Solicitá asesoramiento sin cargo.</motion.p>
-          </motion.div>
-
-          <motion.div
-            className="relative mx-auto w-full max-w-xl lg:max-w-none"
-            initial={false}
-            animate={heroImageControls}
-            variants={{
-              hidden: { opacity: 0, scale: 0.985, y: 10 },
-              visible: { opacity: 1, scale: 1, y: 0, transition: { duration: 0.7, delay: prefersReducedMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] } },
-            }}
-          >
-            <div className="relative aspect-[4/3] overflow-hidden rounded-[1.75rem] bg-slate-100 shadow-xl shadow-[#1D4A74]/10">
-              <Image src="/cuidado2.jpg" alt="Acompañamiento de cuidado en el hogar" fill priority sizes="(max-width: 1024px) 100vw, 48vw" className="object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#102c45]/55 via-transparent to-transparent" />
-              <div className="absolute bottom-4 left-4 right-4 rounded-2xl border border-white/50 bg-white/95 p-4 shadow-lg sm:bottom-6 sm:left-6 sm:right-auto sm:max-w-sm sm:p-5">
-                <p className="text-sm font-semibold text-[#1D4A74]">Cuidar también es acompañar</p>
-                <p className="mt-1 text-sm leading-6 text-slate-600">Un equipo interdisciplinario, cerca de cada familia.</p>
-              </div>
-            </div>
-            <motion.div
-              aria-hidden="true"
-              className="absolute -right-6 -top-6 -z-10 h-32 w-32 rounded-full bg-[#04BF8A]/15 blur-2xl"
-              initial={false}
-              animate={ambientControls}
-              variants={{
-                rest: { y: 0 },
-                float: { y: [0, -4, 0], transition: { duration: 7, repeat: Infinity, ease: "easeInOut" } },
-              }}
-            />
-          </motion.div>
-        </div>
-      </section>
-
-      <Servicios />
-      <ProfesionalesGrid />
-      <WhyCuidarte />
-      <ContactSection />
-      <TestimonialsSection />
-      <AnimatedFooter />
+export default function Home(){
+  return <div className="cu-home">
+    <PublicNavigation/>
+    <main><Hero/><Servicios/><WhyCuidarte/><How/><ProfesionalesGrid/>
+      <TestimonialsSection entries={testimonials}/><Questions/><ContactSection/>
     </main>
-    </MotionConfig>
-  );
+    <AnimatedFooter/>
+  </div>;
 }

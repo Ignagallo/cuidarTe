@@ -10,7 +10,7 @@ export default function AdminLoading() {
           <div className="h-80 w-80 rounded-full bg-white flex items-center justify-center shadow-2xl">
             <Image
               src="/nuevologoSinFondo.png"
-              alt="CuidarTE"
+              alt="Cuidarte"
               width={250}
               height={250}
               priority

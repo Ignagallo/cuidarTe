@@ -28,3 +28,11 @@ test("keeps a partially paid coverage partial when its current amount increases"
   assert.equal(cobertura.totalPagado, 40);
   assert.equal(cobertura.estado, "parcial");
 });
+test('centavos exactos, precisión heredada y saldos cerrados',()=>{
+  const c={totalServicio:0.30,pagos:[{monto:0.10},{monto:0.20}]};
+  recalcularCobertura(c);
+  assert.equal(c.totalPagado,0.30);
+  assert.equal(c.estado,'pago');
+  assert.throws(()=>recalcularCobertura({...c,pagos:[{monto:0.005}]}),{status:400});
+  assert.throws(()=>recalcularCobertura({...c,anulacion:{centavos:5}}),{status:409});
+});

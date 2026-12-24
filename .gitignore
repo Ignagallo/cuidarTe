@@ -1,27 +1,99 @@
-# =========================
-# Editor / OS
-# =========================
+# Equipo local y archivos generados
 .vscode/
+.idea/
 .DS_Store
-
-# =========================
-# Backend
-# =========================
-cuidarte-backend/uploads/
-cuidarte-backend/node_modules/
-cuidarte-backend/.env
-
-# =========================
-# Frontend (Next.js)
-# =========================
-cuidarte-web/node_modules/
-cuidarte-web/.next/
-cuidarte-web/.env.local
-cuidarte-web/.env
-cuidarte-web/package-lock.json
-cuidarte-web/package.json
-
-# =========================
-# Logs
-# =========================
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+*.tmp
 *.log
+*.bak
+*.orig
+*.rej
+node_modules/
+.next/
+.vercel/
+coverage/
+playwright-report/
+test-results/
+/package-lock.json
+
+# Configuración y claves de cada entorno
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.pfx
+*.p12
+*.local.yaml
+*.local.yml
+*.local.json
+
+# Almacenamiento de la aplicación
+/cuidarte-backend/uploads/
+/cuidarte-backend/privados/
+.local-dev/
+CuidarteDev/
+
+# Copia, importación y pruebas de la réplica. Solo en la estación de desarrollo.
+/cuidarte-backend/scripts/dev-replica.js
+/cuidarte-backend/utils/replicaValidation.js
+/cuidarte-backend/test/replica.test.js
+/CUIDARTE-REPLICA.local.md
+source-readonly.json
+source-readonly.yaml
+source-readonly.yml
+mongodump*.yaml
+mongodump*.yml
+mongorestore*.yaml
+mongorestore*.yml
+bootstrap.json
+sinteticos.json
+preparada.json
+respaldo.json
+compatibilidad.json
+origen.json
+simulacion.json
+tool-*.json
+credenciales-admin.json
+auth-anterior-*.json
+replica-installed.json
+replica-in-progress.json
+backup-installed.json
+replica-assets/
+backup-assets/
+previous-uploads-*/
+previous-privados-*/
+previous-mail-*/
+initial-local/
+replicas/
+etapa3/
+backups/
+respaldos/
+dump/
+*.bson
+*.bson.gz
+*.metadata.json
+*.metadata.json.gz
+*.archive
+*.archive.gz
+*.mongodump
+*.mongodump.gz
+*.dump
+*.dump.gz
+*.wt
+WiredTiger*
+mongod.lock
+/mongo/
+/cuidarte-backend/mongo/
+/cuidarte-backend/mail/
+
+# Notas, prototipos y utilidades privadas de la próxima versión
+/CUIDARTE-2.1.local.md
+/.local-v2.1/
+/.local-dev-tools/
+/cuidarte-backend/scripts/*.local.js
+/cuidarte-backend/scripts/*.local.cjs
